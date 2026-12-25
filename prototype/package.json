@@ -1,17 +1,20 @@
 {
-  "name": "epost-eas-prototype",
+  "name": "epost-mail-prototype",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.2.0"
   },
   "scripts": {
     "start": "node src/cli.ts",
     "test": "node --test test/*.test.ts",
-    "check": "tsc --noEmit && npm test"
+    "check": "tsc --noEmit && npm test",
+    "ku": "node src/ku.ts"
   },
   "dependencies": {
     "@azure/msal-node": "^7.2.5",
+    "imapflow": "^2.15.2",
+    "saxes": "^6.0.0",
     "wbxml": "^2.0.0"
   },
   "devDependencies": {

@@ -1,21 +1,39 @@
-# Test Exchange ActiveSync at KU
+# Test email access at KU
 
-Use Node.js 24 or later and a Linux desktop with `xdg-open`. Run these commands
-from the repository root.
+Use Node.js 24.2 or later on Linux. Run these commands from the repository root
+to install dependencies, check types and run offline tests.
 
 ```sh
 cd prototype
 npm ci
 npm run check
-npm start
 ```
 
-The tests use simulated responses and a local browser callback. The last command
-sends an empty bearer challenge to KU's ActiveSync endpoint. A
+## IMAP and Exchange Web Services
+
+This test uses the `math-ku` user and sender address from
+`~/.config/msmtp/config` and reads the password from
+`~/.agenix/agenix/ucph-password`. It connects directly to KU using IMAP
+LOGIN over TLS on `exchange.ku.dk:993` and HTTP Basic over HTTPS on
+`ews.ku.dk`. It requires password access to both services. DavMail can stay
+closed.
+
+Run `npm run ku` for a read-only check. It opens Inbox and Sent Items over
+IMAP and requests the Sent Items folder ID through Exchange Web Services.
+
+**Running `npm run ku -- send-self` sends one real email** to the configured
+KU sender address after both checks pass. Exchange saves a copy in Sent Items.
+The test searches both folders for the unique subject without downloading
+message bodies or changing read flags. It leaves both copies in place.
+If delivery is uncertain, check the folders before running the command again.
+
+## Exchange ActiveSync
+
+Run `npm start` to send an empty bearer challenge to KU's ActiveSync endpoint. A
 [401 response advertising Bearer](https://learn.microsoft.com/en-us/exchange/clients/outlook-for-ios-and-android/use-hybrid-modern-auth#autodiscover-and-activesync)
 is expected. Discovery uses no credentials.
 
-## Register Epost
+### Register Epost
 
 1. Open [App registrations](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
    and select **New registration**. Name the app **Epost prototype**.
@@ -35,18 +53,17 @@ is expected. Discovery uses no credentials.
 
 Epost requests the delegated [ActiveSync permission](https://learn.microsoft.com/en-us/graph/permissions-reference#easaccessasuserall)
 during sign-in. This permission grants broad mailbox access, including the
-ability to send mail. The prototype only checks capabilities, requests policy
-settings and retrieves folder metadata. It never requests message contents,
-sends mail, or syncs calendars or tasks.
+ability to send mail. The ActiveSync commands only check capabilities, request
+policy settings and retrieve folder metadata.
 
 The scope under test is `https://mail.ku.dk/EAS.AccessAsUser.All`. This assumes
 KU has registered the [Exchange hostname as a service principal name](https://learn.microsoft.com/en-us/microsoft-365/enterprise/configure-exchange-server-for-hybrid-modern-authentication).
 The server's bearer challenge alone cannot confirm that Entra will grant this
 scope to Epost.
 
-## Run the signed-in checks
+### Run the signed-in checks
 
-First run `npm start -- options`. Complete KU sign-in and MFA in your browser
+First run `npm start -- options` on a desktop with `xdg-open`. Complete KU sign-in and MFA in your browser
 on the same computer. The CLI reports the protocol versions and commands the
 server advertises. Each invocation starts a new sign-in. Tokens stay in memory
 until the process exits.
