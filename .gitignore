@@ -3,3 +3,29 @@ node_modules/
 .env.*
 !.env.example
 prototype/.device-id
+/target
+
+# devenv
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+
+# direnv and generated hooks
+.direnv/
+.pre-commit-config.yaml
+
+# Nix build outputs
+result
+result-*
+
+# Task
+.task/
+.gradle/
+.kotlin/
+.idea/
+local.properties
+*.jks
+*.keystore
+*.iml
+/app/build/
+/build/

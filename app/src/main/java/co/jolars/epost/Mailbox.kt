@@ -1,0 +1,464 @@
+package co.jolars.epost
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private fun date(time: Long, full: Boolean = false): String {
+    if (time == 0L) return ""
+    val stamp = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
+    val today = LocalDate.now()
+    val pattern =
+        when {
+            full -> "d MMM yyyy · HH:mm"
+            stamp.toLocalDate() == today -> "HH:mm"
+            stamp.year == today.year -> "d MMM"
+            else -> "d MMM yy"
+        }
+    return stamp.format(DateTimeFormatter.ofPattern(pattern))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Accounts(model: MailModel, close: () -> Unit) {
+    var removing by remember { mutableStateOf<Account?>(null) }
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+            Heading("Mailboxes")
+            TextButton(
+                onClick = {
+                    close()
+                    model.refresh(null)
+                }
+            ) {
+                Text("All accounts")
+            }
+            model.accounts.forEach { account ->
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            close()
+                            model.refresh(account.key)
+                        }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Badge(account.provider)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(account.provider.label, fontWeight = FontWeight.Medium)
+                        Text(account.address, fontSize = 14.sp)
+                    }
+                    Tool(Icons.Default.Close, "Remove ${account.address}") { removing = account }
+                }
+            }
+            HorizontalDivider()
+            TextButton(
+                onClick = {
+                    close()
+                    model.notice = null
+                    model.adding = true
+                }
+            ) {
+                Icon(Icons.Default.Add, null)
+                Text("Add account")
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+        removing?.let { account ->
+            AlertDialog(
+                onDismissRequest = { removing = null },
+                title = { Text("Remove account?") },
+                text = {
+                    Text(
+                        "Remove ${account.address} from this device? Mail on the server will be unchanged."
+                    )
+                },
+                confirmButton = {
+                    TextButton({
+                        close()
+                        model.remove(account)
+                    }) {
+                        Text("Remove")
+                    }
+                },
+                dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+@Composable
+fun Inbox(model: MailModel, listState: LazyListState) {
+    var accounts by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf(model.query.isNotBlank()) }
+    val rows = model.letters.filter { it.matches(model.query.trim()) }
+    val enabled = !model.busy
+    val owner = model.selected ?: model.accounts.first().key
+    if (accounts) Accounts(model) { accounts = false }
+    BackHandler(search) {
+        search = false
+        model.query = ""
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column {
+            Row(
+                Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tool(Icons.Default.Menu, "Mailboxes", enabled) { accounts = true }
+                Text(
+                    model.selected ?: "All accounts",
+                    Modifier.weight(1f).clickable(enabled) { accounts = true },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 15.sp,
+                )
+                Tool(Icons.Default.Search, "Search loaded messages") {
+                    search = !search
+                    model.query = ""
+                }
+                Tool(Icons.Default.Refresh, "Refresh", enabled) { model.refresh() }
+            }
+            if (search) {
+                OutlinedTextField(
+                    model.query,
+                    { model.query = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    placeholder = { Text("Search loaded messages") },
+                    trailingIcon = {
+                        Tool(Icons.Default.Close, "Close search") {
+                            search = false
+                            model.query = ""
+                        }
+                    },
+                )
+            } else {
+                Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Heading(model.folder.name, Modifier.weight(1f))
+                    val count = rows.count { !it.seen }
+                    if (count > 0)
+                        Text(
+                            "$count unread",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                }
+            }
+            Row(
+                Modifier.padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Folder.entries.forEach { folder ->
+                    FilterChip(
+                        selected = model.folder == folder,
+                        enabled = enabled,
+                        label = { Text(folder.name) },
+                        onClick = { model.refresh(target = folder) },
+                        shape = CircleShape,
+                    )
+                }
+            }
+            HorizontalDivider()
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 104.dp)) {
+                if (rows.isEmpty() && enabled)
+                    item {
+                        Text(
+                            if (search) "No matching messages" else "No messages to show",
+                            Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                items(rows, key = { it.key }) { letter ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled) { model.open(letter) }
+                            .padding(vertical = 15.dp)
+                            .padding(end = 18.dp)
+                    ) {
+                        Box(
+                            Modifier.width(20.dp).padding(top = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (!letter.seen)
+                                Box(
+                                    Modifier.size(7.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    letter.sender,
+                                    Modifier.weight(1f).padding(end = 8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 16.sp,
+                                    fontWeight =
+                                        if (letter.seen) FontWeight.Normal else FontWeight.Bold,
+                                )
+                                Text(
+                                    date(letter.time),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                            Text(
+                                letter.title,
+                                Modifier.padding(top = 3.dp),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 21.sp,
+                                color =
+                                    if (letter.seen) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (model.selected == null && model.accounts.size > 1)
+                                Text(
+                                    letter.owner,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp,
+                                )
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(start = 20.dp))
+                }
+                if (model.more)
+                    item {
+                        TextButton(
+                            { model.refresh(loadMore = true) },
+                            Modifier.fillMaxWidth(),
+                            enabled,
+                        ) {
+                            Text("Load older messages")
+                        }
+                    }
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { if (enabled) model.draft = Draft(owner) },
+            icon = { Icon(Icons.Default.Edit, null) },
+            text = { Text("Compose") },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        )
+    }
+}
+
+@Composable
+fun Reader(model: MailModel, letter: Letter) {
+    val back = {
+        model.opened = null
+        model.body = null
+        model.notice = null
+    }
+    BackHandler { back() }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Back(back)
+        Spacer(Modifier.weight(1f))
+        TextButton({ model.toggle(letter) }, enabled = !model.busy) {
+            Text(if (letter.seen) "Mark unread" else "Mark read")
+        }
+        if (letter.folder == Folder.Inbox) {
+            TextButton({ model.archive(letter) }, enabled = !model.busy) { Text("Archive") }
+        }
+    }
+    HorizontalDivider()
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+        SelectionContainer {
+            Column {
+                Text(
+                    letter.title,
+                    fontSize = 25.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
+                    Modifier.padding(top = 22.dp),
+                    fontWeight = FontWeight.Medium,
+                )
+                if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
+                Text(
+                    date(letter.time, true),
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(Modifier.padding(vertical = 20.dp))
+                Text(
+                    model.body ?: if (model.busy) "Loading…" else "Message unavailable",
+                    fontSize = 17.sp,
+                    lineHeight = 26.sp,
+                )
+            }
+        }
+        if (letter.folder != Folder.Sent) {
+            OutlinedButton(
+                { model.draft = Draft.replyTo(letter) },
+                Modifier.fillMaxWidth().padding(top = 24.dp),
+                enabled = !model.busy && letter.reply.isNotBlank(),
+            ) {
+                Text("Reply")
+            }
+        }
+    }
+}
+
+@Composable
+fun Composer(model: MailModel, draft: Draft) {
+    var owner by remember { mutableStateOf(draft.from) }
+    var recipient by remember { mutableStateOf(draft.to) }
+    var subject by remember { mutableStateOf(draft.subject) }
+    var body by remember { mutableStateOf(draft.body) }
+    var switcher by remember { mutableStateOf(false) }
+    var discard by remember { mutableStateOf(false) }
+    fun update() {
+        model.draft = Draft(owner, recipient, subject, body, draft.parent)
+    }
+    fun close() {
+        if (model.busy) return
+        if (body.isBlank() && recipient.isBlank() && subject.isBlank()) model.draft = null
+        else discard = true
+    }
+    BackHandler { close() }
+    if (discard)
+        AlertDialog(
+            onDismissRequest = { discard = false },
+            title = { Text("Discard message?") },
+            confirmButton = { TextButton({ model.draft = null }) { Text("Discard") } },
+            dismissButton = { TextButton({ discard = false }) { Text("Keep writing") } },
+        )
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tool(Icons.Default.Close, "Close", !model.busy, ::close)
+            Text("New message", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Button(
+                { model.send(Draft(owner, recipient, subject, body, draft.parent)) },
+                enabled = !model.busy && recipient.isNotBlank() && body.isNotBlank(),
+            ) {
+                Text(if (model.busy) "Sending…" else "Send")
+            }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Box {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(!model.busy) { switcher = true }
+                        .padding(vertical = 16.dp)
+                ) {
+                    Text(
+                        "From",
+                        Modifier.width(64.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(owner, Modifier.weight(1f))
+                    Icon(Icons.Default.ArrowDropDown, "Select sender")
+                }
+                DropdownMenu(expanded = switcher, onDismissRequest = { switcher = false }) {
+                    model.accounts.forEach { account ->
+                        DropdownMenuItem(
+                            text = { Text(account.address) },
+                            onClick = {
+                                owner = account.key
+                                update()
+                                switcher = false
+                            },
+                        )
+                    }
+                }
+            }
+            @Composable
+            fun field(
+                label: String,
+                value: String,
+                keyboard: KeyboardOptions,
+                change: (String) -> Unit,
+            ) {
+                HorizontalDivider()
+                BasicTextField(
+                    value,
+                    {
+                        change(it)
+                        update()
+                    },
+                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    enabled = !model.busy,
+                    singleLine = label.isNotEmpty(),
+                    keyboardOptions = keyboard,
+                    textStyle =
+                        MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { input ->
+                        Row {
+                            if (label.isNotEmpty())
+                                Text(
+                                    label,
+                                    Modifier.width(64.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            Box(
+                                Modifier.weight(1f)
+                                    .then(
+                                        if (label.isEmpty()) Modifier.heightIn(min = 180.dp)
+                                        else Modifier
+                                    )
+                            ) {
+                                if (value.isEmpty() && label.isEmpty())
+                                    Text(
+                                        "Write a message",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                input()
+                            }
+                        }
+                    },
+                )
+            }
+            field("To", recipient, KeyboardOptions(keyboardType = KeyboardType.Email)) {
+                recipient = it
+            }
+            field("Subject", subject, KeyboardOptions.Default) { subject = it }
+            field("", body, KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) {
+                body = it
+            }
+        }
+    }
+}

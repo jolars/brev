@@ -1,0 +1,22 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>jolars/renovate-config"],
+  "enabledManagers": ["cargo", "github-actions", "gradle", "gradle-wrapper", "npm", "rust-toolchain"],
+  "includePaths": [
+    ".github/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "**/*.gradle.kts",
+    "gradle/wrapper/gradle-wrapper.properties",
+    "prototype/package*.json"
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchIsBreaking": false,
+      "groupName": "Cargo dependencies"
+    }
+  ]
+}

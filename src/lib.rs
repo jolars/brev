@@ -1,0 +1,149 @@
+//! Epost's mail engine. Each request works on one account and one folder.
+mod incoming;
+mod outgoing;
+
+use jni::{
+    JNIEnv,
+    objects::{JObject, JString},
+    sys::jstring,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Provider {
+    Ku,
+    Fastmail,
+    Posteo,
+    Gmail,
+    Outlook,
+}
+
+#[derive(Deserialize)]
+struct Account {
+    provider: Provider,
+    address: String,
+    login: String,
+    secret: String,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+enum Folder {
+    Inbox,
+    Archive,
+    Sent,
+}
+
+impl Provider {
+    fn folder(self, folder: Folder) -> &'static str {
+        match (self, folder) {
+            (_, Folder::Inbox) => "INBOX",
+            (Self::Gmail, Folder::Archive) => "[Gmail]/All Mail",
+            (Self::Gmail, Folder::Sent) => "[Gmail]/Sent Mail",
+            (Self::Ku, Folder::Sent) => "Sent Items",
+            (_, Folder::Sent) => "Sent",
+            (_, Folder::Archive) => "Archive",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct MessageId {
+    folder: Folder,
+    validity: u32,
+    uid: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Action {
+    List {
+        folder: Folder,
+        #[serde(default)]
+        before: u32,
+    },
+    Open {
+        id: MessageId,
+    },
+    Seen {
+        id: MessageId,
+        seen: bool,
+    },
+    Archive {
+        id: MessageId,
+    },
+    Send {
+        to: String,
+        subject: String,
+        body: String,
+        parent: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
+struct Request {
+    account: Account,
+    #[serde(flatten)]
+    action: Action,
+}
+
+fn handle(input: &str) -> Result<Value> {
+    let Request { account, action } =
+        serde_json::from_str(input).map_err(|_| "Invalid mail request.")?;
+    if [&account.login, &account.secret, &account.address]
+        .iter()
+        .any(|s| s.is_empty() || s.contains(['\n', '\r', '\0', '\u{1}']))
+    {
+        return Err("Check your account details.");
+    }
+    match action {
+        Action::Send {
+            to,
+            subject,
+            body,
+            parent,
+        } => outgoing::send(&account, &to, &subject, body, parent),
+        _ => incoming::run(&account, action),
+    }
+}
+
+/// Process an Android request without exposing server diagnostics or credentials to the UI.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_co_jolars_epost_MailEngine_call(
+    mut env: JNIEnv,
+    _object: JObject,
+    input: JString,
+) -> jstring {
+    let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let request: String = env
+            .get_string(&input)
+            .map_err(|_| "Cannot read request.")?
+            .into();
+        handle(&request)
+    }))
+    .unwrap_or(Err(
+        "Mail operation failed. Check your mailbox before retrying.",
+    ));
+    let json = reply.unwrap_or_else(|error| json!({"error": error}));
+    env.new_string(json.to_string())
+        .map(|s| s.into_raw())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn folder_roles_follow_each_provider() {
+        assert_eq!(Provider::Ku.folder(Folder::Sent), "Sent Items");
+        assert_eq!(Provider::Gmail.folder(Folder::Archive), "[Gmail]/All Mail");
+        assert_eq!(Provider::Fastmail.folder(Folder::Sent), "Sent");
+    }
+    #[test]
+    fn reject_invalid_input_before_login() {
+        assert!(handle(r#"{"op":"list","account":{"provider":"ku","address":"a","login":"b","secret":"\n"},"folder":"Inbox"}"#).is_err());
+    }
+}

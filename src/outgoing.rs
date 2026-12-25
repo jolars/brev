@@ -1,0 +1,208 @@
+use crate::{Account, Provider, Result, incoming};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use lettre::{
+    Message, SmtpTransport, Transport,
+    message::{Mailbox, header::ContentType},
+    transport::smtp::authentication::{Credentials, Mechanism},
+};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+const UNCERTAIN: &str = "Send not confirmed. Check Sent before retrying.";
+
+fn message(
+    from: &str,
+    to: &str,
+    subject: &str,
+    body: String,
+    parent: Option<String>,
+) -> Result<Message> {
+    if to.contains(['\n', '\r']) || subject.contains(['\n', '\r']) || body.trim().is_empty() {
+        return Err("Check the recipient, subject and message.");
+    }
+    let mut builder = Message::builder()
+        .from(
+            from.parse::<Mailbox>()
+                .map_err(|_| "Check your email address.")?,
+        )
+        .to(to
+            .trim()
+            .parse::<Mailbox>()
+            .map_err(|_| "Enter one valid recipient.")?)
+        .subject(subject)
+        .header(ContentType::TEXT_PLAIN);
+    if let Some(id) = parent.filter(|s| {
+        !s.is_empty()
+            && s.is_ascii()
+            && !s.contains(['<', '>'])
+            && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+    }) {
+        builder = builder
+            .in_reply_to(format!("<{id}>"))
+            .references(format!("<{id}>"));
+    }
+    builder
+        .body(body)
+        .map_err(|_| "Could not compose the message.")
+}
+
+fn soap(body: &str) -> String {
+    format!(
+        r#"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+      xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+      xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+      <s:Header><t:RequestServerVersion Version="Exchange2013_SP1"/></s:Header>
+      <s:Body>{body}</s:Body></s:Envelope>"#
+    )
+}
+
+fn envelope(mime: &[u8]) -> String {
+    let encoded = STANDARD.encode(mime);
+    soap(&format!(
+        r#"<m:CreateItem MessageDisposition="SendAndSaveCopy">
+      <m:SavedItemFolderId><t:DistinguishedFolderId Id="sentitems"/></m:SavedItemFolderId>
+      <m:Items><t:Message><t:MimeContent>{encoded}</t:MimeContent></t:Message></m:Items>
+      </m:CreateItem>"#
+    ))
+}
+
+const NS: &str = "http://schemas.microsoft.com/exchange/services/2006/messages";
+
+fn accepted(xml: &str, operation: &str) -> bool {
+    let Ok(doc) = roxmltree::Document::parse(xml) else {
+        return false;
+    };
+    let tag = format!("{operation}ResponseMessage");
+    let mut responses = doc
+        .descendants()
+        .filter(|n| n.has_tag_name((NS, tag.as_str())));
+    responses.next().is_some_and(|node| {
+        node.attribute("ResponseClass") == Some("Success")
+            && node
+                .children()
+                .any(|n| n.has_tag_name((NS, "ResponseCode")) && n.text() == Some("NoError"))
+    }) && responses.next().is_none()
+}
+
+fn ews(account: &Account, operation: &str, request: &str) -> Result<()> {
+    let auth = STANDARD.encode(format!("{}:{}", account.login, account.secret));
+    let response = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(Duration::from_secs(30))
+        .build()
+        .post("https://ews.ku.dk/ews/exchange.asmx")
+        .set("Authorization", &format!("Basic {auth}"))
+        .set("Content-Type", "text/xml; charset=utf-8")
+        .set("SOAPAction", &format!("\"{NS}/{operation}\""))
+        .set("User-Agent", concat!("Epost/", env!("CARGO_PKG_VERSION")))
+        .send_string(request)
+        .map_err(|error| match error {
+            ureq::Error::Status(401 | 403, _) => "KU denied access to Exchange Web Services.",
+            _ => UNCERTAIN,
+        })?;
+    if response.status() != 200
+        || !accepted(&response.into_string().map_err(|_| UNCERTAIN)?, operation)
+    {
+        return Err(UNCERTAIN);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn check_sent_folder(account: &Account) -> Result<()> {
+    let request = soap(
+        r#"<m:GetFolder>
+        <m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape>
+        <m:FolderIds><t:DistinguishedFolderId Id="sentitems"/></m:FolderIds>
+        </m:GetFolder>"#,
+    );
+    ews(account, "GetFolder", &request).map_err(|_| "Could not read the EWS Sent Items folder.")
+}
+
+pub(super) fn send(
+    account: &Account,
+    to: &str,
+    subject: &str,
+    body: String,
+    parent: Option<String>,
+) -> Result<Value> {
+    let msg = message(&account.address, to, subject, body, parent)?;
+    let smtp = match account.provider {
+        Provider::Ku => {
+            ews(account, "CreateItem", &envelope(&msg.formatted()))?;
+            return Ok(json!({}));
+        }
+        Provider::Fastmail => SmtpTransport::relay("smtp.fastmail.com"),
+        Provider::Posteo => SmtpTransport::relay("posteo.de"),
+        Provider::Gmail => SmtpTransport::relay("smtp.gmail.com"),
+        Provider::Outlook => SmtpTransport::starttls_relay("smtp-mail.outlook.com")
+            .map(|s| s.authentication(vec![Mechanism::Xoauth2])),
+    }
+    .map_err(|_| "Could not set up secure submission.")?;
+    let transport = smtp
+        .credentials(Credentials::new(
+            account.login.clone(),
+            account.secret.clone(),
+        ))
+        .timeout(Some(Duration::from_secs(30)))
+        .build();
+    transport.send(&msg).map_err(|_| UNCERTAIN)?;
+    if matches!(account.provider, Provider::Fastmail | Provider::Posteo)
+        && incoming::save_sent(account, &msg.formatted()).is_err()
+    {
+        return Ok(json!({"warning":"Sent, but saving a copy failed."}));
+    }
+    Ok(json!({}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reply_survives_ews_encoding() {
+        let msg = message(
+            "a@example.org",
+            "b@example.org",
+            "Re: Tea & <coffee>",
+            "Hälsningar".into(),
+            Some("123@example.org".into()),
+        )
+        .unwrap();
+        let data = msg.formatted();
+        let xml = envelope(&data);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let blob = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "MimeContent")
+            .unwrap()
+            .text()
+            .unwrap();
+        assert_eq!(STANDARD.decode(blob).unwrap(), data);
+        assert!(xml.contains("SendAndSaveCopy"));
+        assert!(String::from_utf8_lossy(&data).contains("In-Reply-To: <123@example.org>"));
+    }
+    #[test]
+    fn reject_header_injection() {
+        assert!(
+            message(
+                "a@example.org",
+                "b@example.org",
+                "Hey\r\nBcc: other@example.org",
+                "hi".into(),
+                None
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    fn soap_error_is_not_success() {
+        let xml = r#"<CreateItemResponseMessage xmlns="http://schemas.microsoft.com/exchange/services/2006/messages" ResponseClass="Success"><ResponseCode>NoError</ResponseCode></CreateItemResponseMessage>"#;
+        assert!(accepted(xml, "CreateItem"));
+        assert!(!accepted(xml, "GetFolder"));
+        assert!(!accepted(
+            &xml.replace("NoError", "ErrorAccessDenied"),
+            "CreateItem"
+        ));
+        assert!(!accepted("<html/>", "CreateItem"));
+    }
+}

@@ -1,6 +1,72 @@
 # Epost for Android
 
-The [TypeScript prototype](prototype/) tests two ways to connect to the
-University of Copenhagen's email service. It can read folders over IMAP and
-send a test message through Exchange Web Services, or negotiate Exchange
-ActiveSync using Microsoft sign-in. It runs on a Linux desktop.
+Epost is a small email app for Android 9 and later. Read mail across accounts or
+switch to a single mailbox. Open a message to mark it read, reply, mark it
+unread, or archive it. Compose a message from any connected address.
+
+Epost loads the latest 40 messages per account when you open a folder. Use
+**Refresh** to check for mail or load older messages at the end of the list.
+Search covers the headers already loaded. The reader displays plain text,
+including text extracted from HTML, and never loads remote images.
+
+## Add an account
+
+Choose a provider on first launch. To add another, open **Mailboxes** and select
+**Add account**. Enter each account on the phone. Epost encrypts sign-in details
+with a key in Android Keystore and connects directly to the provider.
+
+  | Provider                 | Sign-in                                                                                                   |
+  | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+  | University of Copenhagen | Enter your sending address, your separate KU login ending in `@ku.dk`, and your KU password.              |
+  | Fastmail                 | Create an app password with mail access. Fill in the login field if it differs from your sending address. |
+  | Posteo                   | Use your email address and mailbox password.                                                              |
+  | Gmail                    | Use a Google app password without spaces. Your account must allow app passwords.                          |
+  | Outlook.com              | Enter your address and a Microsoft application ID, then sign in through the browser.                      |
+
+KU mail uses IMAP over TLS at `exchange.ku.dk` and Exchange Web Services over
+HTTPS at `ews.ku.dk`. It works without DavMail and depends on KU continuing to
+allow password access to both services. The other providers use IMAP and SMTP.
+Gmail's Archive view opens All Mail.
+
+For personal Outlook.com accounts, use a public Microsoft app registration that
+accepts personal accounts. Register `co.jolars.epost:/oauth2redirect` as a
+mobile and desktop redirect URI. Epost requests delegated
+`IMAP.AccessAsUser.All`, `SMTP.Send`, and `offline_access` permissions. Enable
+IMAP in Outlook.com.
+
+## Current limits
+
+This first version supports one recipient per message. It can read messages up
+to 8 MiB including attachments. It has no attachment viewer, background sync,
+notifications, or offline mailbox. Unsent drafts live in memory and can be lost
+if Android stops the app. Archiving requires IMAP MOVE and an existing
+destination folder.
+
+## Build and install
+
+On x86-64 Linux, use Nix and devenv. The project environment enables the
+[Android SDK license](https://developer.android.com/studio/terms) and provides
+Rust 1.100.1, JDK 21, the Android 36 SDK, and NDK r28c.
+
+```sh
+devenv shell -- ./gradlew :app:assemblePersonal
+```
+
+Open `app/build/outputs/apk/personal/app-personal.apk` on an ARM64 or x86-64
+Android device. With one device connected and USB debugging enabled, you can
+also install it with ADB.
+
+```sh
+devenv shell -- adb install -r app/build/outputs/apk/personal/app-personal.apk
+```
+
+The personal build disables debugging and uses this computer's Android debug
+signing key. Keep the key for future updates. Use a dedicated release key before
+distributing the app.
+
+The [desktop prototype](prototype/) contains separate TypeScript checks for KU
+mail protocols. See [AGENTS.md](AGENTS.md) for development checks.
+
+## License
+
+[MIT](LICENSE)

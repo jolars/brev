@@ -1,0 +1,148 @@
+package co.jolars.epost
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Provider(val label: String, val hint: String, val initials: String) {
+    Ku("University of Copenhagen", "KU username and password", "KU"),
+    Fastmail("Fastmail", "Mail app password", "F"),
+    Posteo("Posteo", "Mailbox password", "P"),
+    Gmail("Gmail", "Google app password", "G"),
+    Outlook("Outlook.com", "Sign in with Microsoft", "O"),
+}
+
+enum class Folder {
+    Inbox,
+    Archive,
+    Sent,
+}
+
+class Account(val provider: Provider, val address: String, val login: String, val secret: String) {
+    val key = address.lowercase()
+
+    fun json(credential: String = secret): JSONObject =
+        JSONObject()
+            .put("provider", provider.name.lowercase())
+            .put("address", address)
+            .put("login", login)
+            .put("secret", credential)
+
+    companion object {
+        fun parse(json: JSONObject) =
+            Account(
+                Provider.entries.first {
+                    it.name.equals(json.getString("provider"), ignoreCase = true)
+                },
+                json.getString("address"),
+                json.getString("login"),
+                json.getString("secret"),
+            )
+    }
+}
+
+data class Letter(
+    val owner: String,
+    val folder: Folder,
+    val uid: Long,
+    val validity: Long,
+    val name: String,
+    val address: String,
+    val reply: String,
+    val parent: String,
+    val subject: String,
+    val time: Long,
+    val seen: Boolean,
+    val size: Long,
+) {
+    val key
+        get() = "$owner/$folder/$validity/$uid"
+
+    val sender
+        get() = name.ifBlank { address.ifBlank { "Unknown sender" } }
+
+    val title
+        get() = subject.ifBlank { "(No subject)" }
+
+    fun request(operation: String) =
+        JSONObject()
+            .put("op", operation)
+            .put(
+                "id",
+                JSONObject().put("folder", folder.name).put("uid", uid).put("validity", validity),
+            )
+
+    fun matches(query: String) =
+        listOf(name, address, subject, owner).any { it.contains(query, true) }
+}
+
+class Draft(
+    val from: String,
+    val to: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val parent: String = "",
+) {
+    fun request() =
+        JSONObject()
+            .put("op", "send")
+            .put("to", to.trim())
+            .put("subject", subject)
+            .put("body", body)
+            .put("parent", parent)
+
+    companion object {
+        fun replyTo(letter: Letter): Draft {
+            val subject =
+                if (letter.subject.startsWith("Re:", true)) letter.subject
+                else "Re: ${letter.subject}"
+            return Draft(letter.owner, letter.reply, subject, parent = letter.parent)
+        }
+    }
+}
+
+class Page(val letters: List<Letter>, val before: Int) {
+    companion object {
+        fun parse(owner: String, folder: Folder, data: JSONObject): Page {
+            val rows = data.getJSONArray("messages")
+            return Page(
+                List(rows.length()) { i ->
+                    val row = rows.getJSONObject(i)
+                    Letter(
+                        owner,
+                        folder,
+                        row.getLong("uid"),
+                        row.getLong("validity"),
+                        row.optString("name"),
+                        row.optString("address"),
+                        row.optString("reply"),
+                        row.optString("parent"),
+                        row.optString("subject"),
+                        row.optLong("date") * 1000,
+                        row.getBoolean("seen"),
+                        row.optLong("size"),
+                    )
+                },
+                data.getInt("before"),
+            )
+        }
+    }
+}
+
+fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+class MailFailure(message: String) : Exception(message)
+
+object MailEngine {
+    init {
+        System.loadLibrary("epost")
+    }
+
+    private external fun call(input: String): String
+
+    fun execute(account: Account, credential: String, request: JSONObject): JSONObject {
+        val payload = request.put("account", account.json(credential))
+        val response = JSONObject(call(payload.toString()))
+        if (response.has("error")) throw MailFailure(response.getString("error"))
+        return response
+    }
+}

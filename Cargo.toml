@@ -1,0 +1,31 @@
+[package]
+name = "epost-android"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "A minimal Android email client with a Rust mail engine"
+authors = ["Johan Larsson <johan@jolars.co>"]
+license = "MIT"
+readme = "README.md"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+imap = { version = "2.4", default-features = false }
+jni = "0.21"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
+mail-parser = "0.11"
+roxmltree = "0.21"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+webpki-roots = "1"
+
+[lib]
+name = "epost"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+strip = true
+lto = "thin"

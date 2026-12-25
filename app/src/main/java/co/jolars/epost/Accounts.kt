@@ -1,0 +1,106 @@
+package co.jolars.epost
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import androidx.core.net.toUri
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
+import net.openid.appauth.*
+import org.json.JSONArray
+
+class AccountStore(context: Context, name: String = "accounts") {
+    private val file = AtomicFile(File(context.noBackupFilesDir, name))
+    private val alias = "epost.$name"
+    private val key: SecretKey by lazy {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey(alias, null) as? SecretKey
+            ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+                init(
+                    KeyGenParameterSpec.Builder(
+                            alias,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                        )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build()
+                )
+                generateKey()
+            }
+    }
+
+    fun load(): List<Account> {
+        if (!file.baseFile.exists()) return emptyList()
+        val data = file.readFully()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
+        val bytes = cipher.doFinal(data, 12, data.size - 12)
+        return JSONArray(bytes.decodeToString()).objects().map { Account.parse(it) }
+    }
+
+    fun save(accounts: List<Account>) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val data = JSONArray(accounts.map { it.json() }).toString().encodeToByteArray()
+        val encrypted = cipher.iv + cipher.doFinal(data)
+        val stream = file.startWrite()
+        try {
+            stream.write(encrypted)
+            file.finishWrite(stream)
+        } catch (e: Exception) {
+            file.failWrite(stream)
+            throw e
+        }
+    }
+}
+
+object Outlook {
+    private const val base = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
+    private val config =
+        AuthorizationServiceConfiguration("$base/authorize".toUri(), "$base/token".toUri())
+    val redirect = "${BuildConfig.APPLICATION_ID}:/oauth2redirect".toUri()
+
+    fun request(clientId: String, address: String): AuthorizationRequest =
+        AuthorizationRequest.Builder(config, clientId, ResponseTypeValues.CODE, redirect)
+            .setLoginHint(address)
+            .setScopes(
+                "offline_access",
+                "https://outlook.office.com/IMAP.AccessAsUser.All",
+                "https://outlook.office.com/SMTP.Send",
+            )
+            .build()
+
+    suspend fun exchange(service: AuthorizationService, response: AuthorizationResponse): String =
+        suspendCoroutine { continuation ->
+            service.performTokenRequest(response.createTokenExchangeRequest()) { token, error ->
+                if (token?.accessToken == null || error != null) {
+                    continuation.resumeWithException(
+                        MailFailure("Microsoft sign-in failed. Check your client ID.")
+                    )
+                } else {
+                    val state = AuthState(response, token, null)
+                    continuation.resume(state.jsonSerializeString())
+                }
+            }
+        }
+
+    suspend fun access(service: AuthorizationService, state: AuthState): String =
+        suspendCoroutine { continuation ->
+            state.performActionWithFreshTokens(service) { accessToken, _, error ->
+                if (accessToken == null || error != null) {
+                    continuation.resumeWithException(
+                        MailFailure("Please add your Outlook account again to sign in.")
+                    )
+                } else continuation.resume(accessToken)
+            }
+        }
+}

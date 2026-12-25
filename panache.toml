@@ -1,0 +1,16 @@
+flavor = "gfm"
+
+extend-exclude = [
+  ".devenv/",
+  ".gradle/",
+  ".kotlin/",
+  "app/build/",
+  "build/",
+  "CHANGELOG.md",
+  "prototype/node_modules/",
+  "target/",
+]
+
+[formatters]
+rust = "rustfmt"
+toml = "taplo"

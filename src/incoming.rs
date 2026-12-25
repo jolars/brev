@@ -1,0 +1,280 @@
+use crate::{Account, Action, Folder, MessageId, Provider, Result};
+use imap::{Client, Session, types::Flag};
+use mail_parser::MessageParser;
+use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use serde_json::{Value, json};
+use std::{
+    net::{TcpStream, ToSocketAddrs},
+    time::Duration,
+};
+
+type Mailbox = Session<StreamOwned<ClientConnection, TcpStream>>;
+const NETWORK: &str = "Could not connect securely. Check your network.";
+const REFRESH: &str = "The mailbox changed. Refresh and try again.";
+
+struct Outlook<'a>(&'a Account);
+impl imap::Authenticator for Outlook<'_> {
+    type Response = String;
+    fn process(&self, challenge: &[u8]) -> String {
+        if !challenge.is_empty() {
+            return String::new();
+        }
+        format!(
+            "user={}\x01auth=Bearer {}\x01\x01",
+            self.0.login, self.0.secret
+        )
+    }
+}
+
+fn connect(account: &Account) -> Result<Mailbox> {
+    let host = match account.provider {
+        Provider::Ku => "exchange.ku.dk",
+        Provider::Fastmail => "imap.fastmail.com",
+        Provider::Posteo => "posteo.de",
+        Provider::Gmail => "imap.gmail.com",
+        Provider::Outlook => "outlook.office365.com",
+    };
+    let stream = (host, 993)
+        .to_socket_addrs()
+        .map_err(|_| NETWORK)?
+        .find_map(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(8)).ok())
+        .ok_or(NETWORK)?;
+    let timeout = Some(Duration::from_secs(25));
+    stream.set_read_timeout(timeout).map_err(|_| NETWORK)?;
+    stream.set_write_timeout(timeout).map_err(|_| NETWORK)?;
+    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    #[expect(
+        deprecated,
+        reason = "Use the same ring provider as lettre and ureq on Android"
+    )]
+    let config =
+        ClientConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .map_err(|_| NETWORK)?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    let tls = ClientConnection::new(config.into(), host.try_into().map_err(|_| NETWORK)?)
+        .map_err(|_| NETWORK)?;
+    let mut client = Client::new(StreamOwned::new(tls, stream));
+    client.read_greeting().map_err(|_| NETWORK)?;
+    if account.provider == Provider::Outlook {
+        client.authenticate("XOAUTH2", &Outlook(account))
+    } else {
+        client.login(&account.login, &account.secret)
+    }
+    .map_err(|_| "IMAP sign-in failed. Check your credentials and provider settings.")
+}
+
+fn summary(header: &[u8], sent: bool) -> Value {
+    let Some(msg) = MessageParser::default().parse_headers(header) else {
+        return json!({});
+    };
+    let person = if sent { msg.to() } else { msg.from() }.and_then(|a| a.first());
+    let reply = msg
+        .reply_to()
+        .or_else(|| msg.from())
+        .and_then(|a| a.first())
+        .and_then(|a| a.address());
+    json!({
+        "name":person.and_then(|a|a.name()).unwrap_or_default(),
+        "address":person.and_then(|a|a.address()).unwrap_or_default(),
+        "reply":reply.unwrap_or_default(),
+        "subject":msg.subject().unwrap_or_default(),
+        "date":msg.date().map(|d|d.to_timestamp()).unwrap_or_default(),
+        "parent":msg.message_id().unwrap_or_default()
+    })
+}
+
+fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) -> Result<Value> {
+    let selected = session
+        .examine(provider.folder(folder))
+        .map_err(|_| "Cannot open this folder.")?;
+    let end = if before == 0 {
+        selected.exists
+    } else {
+        selected.exists.min(before - 1)
+    };
+    if end == 0 {
+        return Ok(json!({"messages":[], "before":0}));
+    }
+    let start = end.saturating_sub(39).max(1);
+    let validity = selected.uid_validity.ok_or(REFRESH)?;
+    let batch = session
+        .fetch(
+            format!("{start}:{end}"),
+            "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])",
+        )
+        .map_err(|_| "Cannot load message headers.")?;
+    let mut messages = vec![];
+    for item in batch.iter() {
+        let (Some(uid), Some(header)) = (item.uid, item.header()) else {
+            continue;
+        };
+        let mut row = summary(header, folder == Folder::Sent);
+        row["uid"] = json!(uid);
+        row["validity"] = json!(validity);
+        row["seen"] = json!(item.flags().contains(&Flag::Seen));
+        row["size"] = json!(item.size);
+        messages.push(row);
+    }
+    messages.sort_by_key(|row| std::cmp::Reverse(row["uid"].as_u64()));
+    Ok(json!({"messages":messages,"before":if start>1 {start} else {0}}))
+}
+
+fn select(
+    session: &mut Mailbox,
+    provider: Provider,
+    id: &MessageId,
+    write: bool,
+) -> Result<String> {
+    let name = provider.folder(id.folder);
+    let selected = if write {
+        session.select(name)
+    } else {
+        session.examine(name)
+    }
+    .map_err(|_| REFRESH)?;
+    if selected.uid_validity != Some(id.validity) || id.uid == 0 {
+        return Err(REFRESH);
+    }
+    Ok(id.uid.to_string())
+}
+
+fn plain_text(bytes: &[u8]) -> Result<String> {
+    let msg = MessageParser::default()
+        .parse(bytes)
+        .ok_or("Could not decode the message.")?;
+    Ok(msg
+        .body_text(0)
+        .map(|t| t.into_owned())
+        .unwrap_or_else(|| "This message has no text body.".into()))
+}
+
+pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
+    let mut session = connect(account)?;
+    let result = match action {
+        Action::List { folder, before } => list(&mut session, account.provider, folder, before),
+        Action::Open { id } => {
+            let uid = select(&mut session, account.provider, &id, false)?;
+            let batch = session
+                .uid_fetch(uid, "(UID RFC822.SIZE BODY.PEEK[]<0.8388608>)")
+                .map_err(|_| REFRESH)?;
+            let msg = batch
+                .iter()
+                .find(|f| f.uid == Some(id.uid))
+                .ok_or(REFRESH)?;
+            if msg.size.is_some_and(|s| s > 8 * 1024 * 1024) {
+                return Err("This message exceeds the 8 MiB reading limit.");
+            }
+            Ok(json!({"body":plain_text(msg.body().ok_or(REFRESH)?)?}))
+        }
+        Action::Seen { id, seen } => {
+            let uid = select(&mut session, account.provider, &id, true)?;
+            let flags = if seen {
+                r"+FLAGS.SILENT (\Seen)"
+            } else {
+                r"-FLAGS.SILENT (\Seen)"
+            };
+            session
+                .uid_store(uid, flags)
+                .map_err(|_| "Could not update read status.")?;
+            Ok(json!({}))
+        }
+        Action::Archive { id } => {
+            if id.folder != Folder::Inbox {
+                return Err("Only inbox messages can be archived.");
+            }
+            let uid = select(&mut session, account.provider, &id, true)?;
+            session
+                .uid_mv(uid, account.provider.folder(Folder::Archive))
+                .map_err(|_| "Archive is unavailable on this server.")?;
+            Ok(json!({}))
+        }
+        Action::Send { .. } => unreachable!(),
+    };
+    let _ = session.logout();
+    result
+}
+
+pub(super) fn save_sent(account: &Account, mime: &[u8]) -> Result<()> {
+    let mut session = connect(account)?;
+    session
+        .append_with_flags(account.provider.folder(Folder::Sent), mime, &[Flag::Seen])
+        .map_err(|_| "Sent copy failed.")?;
+    let _ = session.logout();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn header_decoding_and_reply_identity() {
+        let raw=b"From: Ada <a@example.org>\r\nTo: b@example.org\r\nReply-To: team@example.org\r\nSubject: =?utf-8?Q?H=C3=A4lsning?=\r\nMessage-ID: <xyz@a>\r\n\r\n";
+        let row = summary(raw, false);
+        assert_eq!(row["subject"], "Hälsning");
+        assert_eq!(row["name"], "Ada");
+        assert_eq!(row["reply"], "team@example.org");
+        assert_eq!(row["parent"], "xyz@a");
+        assert_eq!(summary(raw, true)["address"], "b@example.org");
+    }
+    #[test]
+    fn html_is_displayed_as_text() {
+        let text = plain_text(b"Content-Type: text/html\r\n\r\n<p>Hello <b>there</b></p>").unwrap();
+        assert_eq!(text.trim(), "Hello there");
+    }
+}
+
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    #[test]
+    #[ignore = "Requires a KU account and the ID of an existing Epost delivery test"]
+    fn read_delivery_test() -> Result<()> {
+        let marker = std::env::var("EPOST_TEST_ID").expect("Set EPOST_TEST_ID");
+        assert!(marker.len() == 36 && marker.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
+        let subject = format!("Epost delivery test {marker}");
+        let account = Account {
+            provider: Provider::Ku,
+            login: std::env::var("EPOST_KU_LOGIN").expect("Set EPOST_KU_LOGIN"),
+            address: String::new(),
+            secret: std::io::read_to_string(std::io::stdin())
+                .unwrap()
+                .trim_end()
+                .to_owned(),
+        };
+        crate::outgoing::check_sent_folder(&account)?;
+        let mut session = connect(&account)?;
+        let folder = Folder::Sent;
+        let selected = session
+            .examine(account.provider.folder(folder))
+            .map_err(|_| REFRESH)?;
+        let hits = session
+            .uid_search(format!("SUBJECT \"{subject}\""))
+            .map_err(|_| "Search failed.")?;
+        let uid = *hits.iter().next().ok_or("Test message is absent.")?;
+        let batch = session
+            .uid_fetch(uid.to_string(), "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])")
+            .map_err(|_| REFRESH)?;
+        let row = batch
+            .iter()
+            .find(|f| f.uid == Some(uid))
+            .and_then(|f| f.header())
+            .ok_or(REFRESH)?;
+        assert!(summary(row, true)["subject"] == subject);
+        let _ = session.logout();
+        let id = MessageId {
+            uid,
+            validity: selected.uid_validity.ok_or(REFRESH)?,
+            folder,
+        };
+        let response = run(&account, Action::Open { id })?;
+        assert!(
+            response["body"]
+                .as_str()
+                .is_some_and(|s| s.contains("tests sending and receiving mail in Epost"))
+        );
+        Ok(())
+    }
+}
