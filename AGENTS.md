@@ -46,7 +46,7 @@ real messages, and signing keys out of logs and source control.
   updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` and creates the release
   tag. Let Versionary manage those changes. The APK version code uses three
   decimal places per component of the stable version.
-- On cirrus7, work in `~/projects/epost-android` as `dev`. Run the checks above
+- On cirrus7, work in `~/projects/brev` as `dev`. Run the checks above
   headlessly. Keep signing keys on the signing runner.
 - When asked to push, check for remote changes first. Watch the CI run for the
   pushed commit. For a release, verify the signed APK is attached before
