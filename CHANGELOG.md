@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1](https://github.com/jolars/brev/compare/v0.3.0...v0.3.1) (2026-12-26)
+
+### Bug Fixes
+
+- rename the Android app to Brev ([`a809dec`](https://github.com/jolars/brev/commit/a809decfb49e4e50ff612eb940f2d714d6ba07f2))
+
 ## [0.3.0](https://github.com/jolars/epost-android/compare/v0.2.0...v0.3.0) (2026-12-26)
 
 ### Features
