@@ -94,7 +94,7 @@ fn ews(account: &Account, operation: &str, request: &str) -> Result<()> {
         .set("Authorization", &format!("Basic {auth}"))
         .set("Content-Type", "text/xml; charset=utf-8")
         .set("SOAPAction", &format!("\"{NS}/{operation}\""))
-        .set("User-Agent", concat!("Epost/", env!("CARGO_PKG_VERSION")))
+        .set("User-Agent", concat!("Brev/", env!("CARGO_PKG_VERSION")))
         .send_string(request)
         .map_err(|error| match error {
             ureq::Error::Status(401 | 403, _) => "KU denied access to Exchange Web Services.",

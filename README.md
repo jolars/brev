@@ -1,10 +1,10 @@
-# Epost for Android
+# Brev for Android
 
-Epost is a small email app for Android 9 and later. Read mail across accounts or
+Brev is a small email app for Android 9 and later. Read mail across accounts or
 switch to a single mailbox. Open a message to mark it read, reply, mark it
 unread, or archive it. Compose a message from any connected address.
 
-Epost loads the latest 40 messages per account when you open a folder. Pull down
+Brev loads the latest 40 messages per account when you open a folder. Pull down
 at the top of the message list to check for mail. Load older messages at the end
 of the list. Search covers the headers already loaded. The reader displays plain
 text, including text extracted from HTML, and never loads remote images.
@@ -12,7 +12,7 @@ text, including text extracted from HTML, and never loads remote images.
 ## Add an account
 
 Choose a provider on first launch. To add another, open **Mailboxes** and select
-**Add account**. Enter each account on the phone. Epost encrypts sign-in details
+**Add account**. Enter each account on the phone. Brev encrypts sign-in details
 with a key in Android Keystore and connects directly to the provider.
 
   | Provider                 | Sign-in                                                                                                   |
@@ -35,7 +35,7 @@ applications**, register the custom redirect URI for each build you use.
 - Debug – `co.jolars.epost.debug://auth/oauth2redirect`
 - Personal – `co.jolars.epost://auth/oauth2redirect`
 
-Epost requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
+Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 `offline_access` permissions. Enable IMAP in Outlook.com.
 
 ## Current limits
@@ -49,11 +49,11 @@ destination folder.
 ## Install and update
 
 Download the signed APK from [GitHub
-Releases](https://github.com/jolars/epost-android/releases/latest). To receive
-updates through [Obtainium](https://obtainium.imranr.dev/), add
-`https://github.com/jolars/epost-android` as a GitHub source and install the
-first release through Obtainium. For a private repository, use a fine-grained
-token limited to this repository with read access to Contents. Enable background
+Releases](https://github.com/jolars/brev/releases/latest). To receive updates
+through [Obtainium](https://obtainium.imranr.dev/), add
+`https://github.com/jolars/brev` as a GitHub source and install the first
+release through Obtainium. For a private repository, use a fine-grained token
+limited to this repository with read access to Contents. Enable background
 checks and silent installs in Obtainium. Android may still ask you to confirm an
 update.
 

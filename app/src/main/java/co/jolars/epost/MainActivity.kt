@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
                         outline = Color(0xff88928d),
                         outlineVariant = Color(0xffdbdfd9),
                     )
-            MaterialTheme(colorScheme = scheme) { Epost(model) }
+            MaterialTheme(colorScheme = scheme) { Brev(model) }
         }
     }
 }
@@ -87,7 +88,7 @@ fun Heading(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun Epost(model: MailModel) {
+internal fun Brev(model: MailModel) {
     val message = model.opened
     val draft = model.draft
     val notice = model.notice
@@ -172,7 +173,7 @@ private fun AddAccount(model: MailModel) {
             if (selected != null || canClose) Back(back)
             else Image(painterResource(R.drawable.post), null, Modifier.size(42.dp))
             Text(
-                "Epost",
+                stringResource(R.string.app_name),
                 Modifier.padding(start = 10.dp),
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
@@ -217,7 +218,7 @@ private fun AddAccount(model: MailModel) {
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    "Epost connects directly to your provider. Sign-in details are encrypted on this device.",
+                    stringResource(R.string.account_privacy, stringResource(R.string.app_name)),
                     Modifier.padding(start = 10.dp),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,

@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Epost"
+rootProject.name = "Brev"
 
 include(":app")

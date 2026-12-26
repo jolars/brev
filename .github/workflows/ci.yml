@@ -129,9 +129,9 @@ jobs:
           unset KEYSTORE
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$signer" sign --ks "$key" --ks-key-alias epost --ks-pass env:STORE_PASSWORD \
-            --out "epost-$TAG.apk" app-release-unsigned.apk
-          "$signer" verify --print-certs "epost-$TAG.apk"
+            --out "brev-$TAG.apk" app-release-unsigned.apk
+          "$signer" verify --print-certs "brev-$TAG.apk"
       - name: Attach APK to the Versionary release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "epost-$TAG.apk"
+        run: gh release upload "$TAG" "brev-$TAG.apk"

@@ -1,4 +1,4 @@
-# Epost for Android
+# Brev for Android
 
 ## Project layout
 

@@ -12,7 +12,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-class EpostTest {
+class BrevTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
@@ -33,7 +33,7 @@ class EpostTest {
                 JSONObject("""{"before":0,"messages":[$rows]}""")
             }
         }
-        ui.setContent { MaterialTheme { Epost(model) } }
+        ui.setContent { MaterialTheme { Brev(model) } }
         ui.waitUntil(5000) {
             ui.onAllNodesWithText("No messages to show").fetchSemanticsNodes().isNotEmpty()
         }
@@ -88,7 +88,7 @@ class EpostTest {
                 }
             }
         }
-        ui.setContent { MaterialTheme { Epost(model) } }
+        ui.setContent { MaterialTheme { Brev(model) } }
         fun waitFor(label: String) {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }

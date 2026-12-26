@@ -1,4 +1,4 @@
-//! Epost's mail engine. Each request works on one account and one folder.
+//! Brev's mail engine. Each request works on one account and one folder.
 mod incoming;
 mod outgoing;
 

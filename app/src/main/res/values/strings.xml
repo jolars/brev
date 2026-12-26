@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Brev</string>
+    <string name="account_privacy">%1$s connects directly to your provider. Sign-in details are encrypted on this device.</string>
+</resources>
