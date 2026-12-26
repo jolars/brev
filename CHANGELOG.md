@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0](https://github.com/jolars/epost-android/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+### Features
+
+- pull down to refresh the current mail folder ([`ac9f0f3`](https://github.com/jolars/epost-android/commit/ac9f0f34ad01493c22ca8fe3c4a844dead352c70))
+
 ## [0.2.0](https://github.com/jolars/epost-android/compare/v0.1.0...v0.2.0) (2026-12-26)
 
 ### Features
