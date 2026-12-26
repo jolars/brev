@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.0](https://github.com/jolars/brev/compare/v0.3.1...v0.4.0) (2026-12-26)
+
+### Breaking changes
+
+- change the Android application ID to `co.jolars.brev` ([`1d5d93d`](https://github.com/jolars/brev/commit/1d5d93d960e006830485b03270eba7babc70df17))
+
+### Features
+
+- change the Android application ID to `co.jolars.brev` ([`1d5d93d`](https://github.com/jolars/brev/commit/1d5d93d960e006830485b03270eba7babc70df17))
+
 ## [0.3.1](https://github.com/jolars/brev/compare/v0.3.0...v0.3.1) (2026-12-26)
 
 ### Bug Fixes
