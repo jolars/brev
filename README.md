@@ -4,10 +4,10 @@ Epost is a small email app for Android 9 and later. Read mail across accounts or
 switch to a single mailbox. Open a message to mark it read, reply, mark it
 unread, or archive it. Compose a message from any connected address.
 
-Epost loads the latest 40 messages per account when you open a folder. Use
-**Refresh** to check for mail or load older messages at the end of the list.
-Search covers the headers already loaded. The reader displays plain text,
-including text extracted from HTML, and never loads remote images.
+Epost loads the latest 40 messages per account when you open a folder. Pull down
+at the top of the message list to check for mail. Load older messages at the end
+of the list. Search covers the headers already loaded. The reader displays plain
+text, including text extracted from HTML, and never loads remote images.
 
 ## Add an account
 

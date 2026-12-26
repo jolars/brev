@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -14,6 +15,38 @@ import org.junit.Test
 class EpostTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun pullToRefreshWorksInEmptyAndPopulatedFolders() {
+        val store = AccountStore(app, "refresh-test")
+        store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
+        val calls = AtomicInteger()
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                check(request.getString("op") == "list")
+                check(request.getString("folder") == "Inbox" && request.getInt("before") == 0)
+                val count = calls.getAndIncrement()
+                val rows =
+                    (count downTo 1).joinToString(",") {
+                        """{"uid":$it,"validity":2,"subject":"Message $it","date":$it,"seen":false}"""
+                    }
+                JSONObject("""{"before":0,"messages":[$rows]}""")
+            }
+        }
+        ui.setContent { MaterialTheme { Epost(model) } }
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("No messages to show").fetchSemanticsNodes().isNotEmpty()
+        }
+        repeat(2) { index ->
+            ui.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
+            val subject = "Message ${index + 1}"
+            ui.waitUntil(5000) { ui.onAllNodesWithText(subject).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(subject).assertIsDisplayed()
+            assertEquals(index + 2, calls.get())
+        }
+        ui.onNodeWithContentDescription("Refresh").assertDoesNotExist()
+        store.save(emptyList())
+    }
 
     @Test
     fun nativeRequestCrossesJniWithoutNetwork() {

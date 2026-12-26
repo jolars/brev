@@ -100,7 +100,8 @@ internal fun Epost(model: MailModel) {
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding()) {
-            if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+            if (model.busy && !model.refreshing)
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
             else Spacer(Modifier.height(3.dp))
             if (notice != null) {
                 Surface(color = MaterialTheme.colorScheme.inverseSurface) {

@@ -13,11 +13,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -113,6 +117,7 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Inbox(model: MailModel, listState: LazyListState) {
     var accounts by remember { mutableStateOf(false) }
@@ -120,6 +125,7 @@ fun Inbox(model: MailModel, listState: LazyListState) {
     val rows = model.letters.filter { it.matches(model.query.trim()) }
     val enabled = !model.busy
     val owner = model.selected ?: model.accounts.first().key
+    fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
     if (accounts) Accounts(model) { accounts = false }
     BackHandler(search) {
         search = false
@@ -143,7 +149,6 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                     search = !search
                     model.query = ""
                 }
-                Tool(Icons.Default.Refresh, "Refresh", enabled) { model.refresh() }
             }
             if (search) {
                 OutlinedTextField(
@@ -189,79 +194,98 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                 }
             }
             HorizontalDivider()
-            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 104.dp)) {
-                if (rows.isEmpty() && enabled)
-                    item {
-                        Text(
-                            if (search) "No matching messages" else "No messages to show",
-                            Modifier.padding(24.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                items(rows, key = { it.key }) { letter ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable(enabled) { model.open(letter) }
-                            .padding(vertical = 15.dp)
-                            .padding(end = 18.dp)
-                    ) {
-                        Box(
-                            Modifier.width(20.dp).padding(top = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (!letter.seen)
-                                Box(
-                                    Modifier.size(7.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    letter.sender,
-                                    Modifier.weight(1f).padding(end = 8.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 16.sp,
-                                    fontWeight =
-                                        if (letter.seen) FontWeight.Normal else FontWeight.Bold,
-                                )
-                                Text(
-                                    date(letter.time),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp,
-                                )
-                            }
+            PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = ::refresh) {
+                LazyColumn(
+                    modifier =
+                        Modifier.fillMaxSize().semantics {
+                            if (enabled)
+                                customActions =
+                                    listOf(
+                                        CustomAccessibilityAction("Refresh") {
+                                            refresh()
+                                            true
+                                        }
+                                    )
+                        },
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 104.dp),
+                ) {
+                    if (rows.isEmpty() && enabled)
+                        item {
                             Text(
-                                letter.title,
-                                Modifier.padding(top = 3.dp),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = 21.sp,
-                                color =
-                                    if (letter.seen) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.onSurface,
+                                if (search) "No matching messages" else "No messages to show",
+                                Modifier.padding(24.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (model.selected == null && model.accounts.size > 1)
-                                Text(
-                                    letter.owner,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 12.sp,
-                                )
                         }
-                    }
-                    HorizontalDivider(Modifier.padding(start = 20.dp))
-                }
-                if (model.more)
-                    item {
-                        TextButton(
-                            { model.refresh(loadMore = true) },
-                            Modifier.fillMaxWidth(),
-                            enabled,
+                    items(rows, key = { it.key }) { letter ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled) { model.open(letter) }
+                                .padding(vertical = 15.dp)
+                                .padding(end = 18.dp)
                         ) {
-                            Text("Load older messages")
+                            Box(
+                                Modifier.width(20.dp).padding(top = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!letter.seen)
+                                    Box(
+                                        Modifier.size(7.dp)
+                                            .background(
+                                                MaterialTheme.colorScheme.primary,
+                                                CircleShape,
+                                            )
+                                    )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        letter.sender,
+                                        Modifier.weight(1f).padding(end = 8.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 16.sp,
+                                        fontWeight =
+                                            if (letter.seen) FontWeight.Normal else FontWeight.Bold,
+                                    )
+                                    Text(
+                                        date(letter.time),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                                Text(
+                                    letter.title,
+                                    Modifier.padding(top = 3.dp),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 21.sp,
+                                    color =
+                                        if (letter.seen) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (model.selected == null && model.accounts.size > 1)
+                                    Text(
+                                        letter.owner,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 12.sp,
+                                    )
+                            }
                         }
+                        HorizontalDivider(Modifier.padding(start = 20.dp))
                     }
+                    if (model.more)
+                        item {
+                            TextButton(
+                                { model.refresh(loadMore = true) },
+                                Modifier.fillMaxWidth(),
+                                enabled,
+                            ) {
+                                Text("Load older messages")
+                            }
+                        }
+                }
             }
         }
         ExtendedFloatingActionButton(

@@ -43,6 +43,9 @@ internal constructor(
     var busy by mutableStateOf(false)
         private set
 
+    var refreshing by mutableStateOf(false)
+        private set
+
     var accountsLoaded by mutableStateOf(false)
         private set
 
@@ -67,9 +70,10 @@ internal constructor(
         if (service.isInitialized()) auth.dispose()
     }
 
-    private fun work(block: suspend () -> Unit) {
+    private fun work(isRefresh: Boolean = false, block: suspend () -> Unit) {
         if (busy) return
         busy = true
+        refreshing = isRefresh
         notice = null
         viewModelScope.launch {
             try {
@@ -81,6 +85,7 @@ internal constructor(
             } catch (_: Exception) {
                 notice = "Could not complete the request. Check your connection and account."
             } finally {
+                refreshing = false
                 busy = false
             }
         }
@@ -158,6 +163,12 @@ internal constructor(
             JSONObject().put("op", "list").put("folder", target.name).put("before", before)
         return Page.parse(account.key, target, call(account, request))
     }
+
+    fun refreshCurrentFolder(onLoaded: () -> Unit) =
+        work(isRefresh = true) {
+            refreshPage()
+            onLoaded()
+        }
 
     fun refresh(owner: String? = selected, target: Folder = folder, loadMore: Boolean = false) =
         work {
