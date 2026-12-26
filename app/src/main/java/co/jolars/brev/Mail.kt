@@ -1,4 +1,4 @@
-package co.jolars.epost
+package co.jolars.brev
 
 import org.json.JSONArray
 import org.json.JSONObject

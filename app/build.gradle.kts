@@ -22,23 +22,23 @@ val androidVersionCode = versionParts.fold(0) { code, part -> code * 1000 + part
 require(androidVersionCode > 0)
 
 android {
-    namespace = "co.jolars.epost"
+    namespace = "co.jolars.brev"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId = "co.jolars.epost"
+        applicationId = "co.jolars.brev"
         minSdk = 28
         targetSdk = 36
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = androidVersionCode
         versionName = cargoVersion
-        manifestPlaceholders["appAuthRedirectScheme"] = "co.jolars.epost"
+        manifestPlaceholders["appAuthRedirectScheme"] = "co.jolars.brev"
     }
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appAuthRedirectScheme"] = "co.jolars.epost.debug"
+            manifestPlaceholders["appAuthRedirectScheme"] = "co.jolars.brev.debug"
         }
         create("personal") {
             initWith(getByName("release"))

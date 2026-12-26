@@ -1,4 +1,4 @@
-package co.jolars.epost
+package co.jolars.brev
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

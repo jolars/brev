@@ -30,7 +30,7 @@ actionlint .github/workflows/ci.yml
 With a dedicated test emulator connected, run
 `./gradlew :app:connectedDebugAndroidTest`. Instrumentation uses a simulated
 mailbox. The debug application ID and OAuth redirect scheme end in `.debug`. The
-personal build uses `co.jolars.epost`.
+personal build uses `co.jolars.brev`.
 
 For prototype changes, run `npm --prefix prototype ci` and
 `npm --prefix prototype run check`. Keep automated tests offline. Do not send

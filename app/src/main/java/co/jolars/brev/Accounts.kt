@@ -1,4 +1,4 @@
-package co.jolars.epost
+package co.jolars.brev
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -19,7 +19,7 @@ import org.json.JSONArray
 
 class AccountStore(context: Context, name: String = "accounts") {
     private val file = AtomicFile(File(context.noBackupFilesDir, name))
-    private val alias = "epost.$name"
+    private val alias = "brev.$name"
     private val key: SecretKey by lazy {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         store.getKey(alias, null) as? SecretKey

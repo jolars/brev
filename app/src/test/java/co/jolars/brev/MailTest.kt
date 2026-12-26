@@ -1,4 +1,4 @@
-package co.jolars.epost
+package co.jolars.brev
 
 import java.net.URI
 import org.json.JSONObject
@@ -9,6 +9,8 @@ class MailTest {
     @Test
     fun outlookRedirectHasTheRegisteredSchemeHostAndPath() {
         val uri = URI(OUTLOOK_REDIRECT_URI)
+        val suffix = if (BuildConfig.BUILD_TYPE == "debug") ".debug" else ""
+        assertEquals("co.jolars.brev$suffix", uri.scheme)
         assertEquals(BuildConfig.APPLICATION_ID, uri.scheme)
         assertEquals("auth", uri.host)
         assertEquals("/oauth2redirect", uri.path)

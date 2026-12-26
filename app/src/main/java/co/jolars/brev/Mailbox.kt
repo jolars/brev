@@ -1,4 +1,4 @@
-package co.jolars.epost
+package co.jolars.brev
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*

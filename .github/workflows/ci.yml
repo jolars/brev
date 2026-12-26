@@ -114,7 +114,7 @@ jobs:
           fi
           apk=app-release-unsigned.apk
           info=$("$tools/aapt" dump badging "$apk")
-          grep -F "package: name='co.jolars.epost' " <<< "$info"
+          grep -F "package: name='co.jolars.brev' " <<< "$info"
           grep -F "versionName='${TAG#v}' " <<< "$info"
           "$tools/zipalign" -P 16 -c 4 "$apk"
       - name: Sign and verify APK

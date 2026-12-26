@@ -32,8 +32,8 @@ For personal Outlook.com accounts, use a public Microsoft app registration that
 accepts personal accounts. Under **Authentication → Mobile and desktop
 applications**, register the custom redirect URI for each build you use.
 
-- Debug – `co.jolars.epost.debug://auth/oauth2redirect`
-- Personal – `co.jolars.epost://auth/oauth2redirect`
+- Debug – `co.jolars.brev.debug://auth/oauth2redirect`
+- Personal and release – `co.jolars.brev://auth/oauth2redirect`
 
 Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 `offline_access` permissions. Enable IMAP in Outlook.com.
@@ -47,6 +47,11 @@ if Android stops the app. Archiving requires IMAP MOVE and an existing
 destination folder.
 
 ## Install and update
+
+If you installed Epost or Brev 0.3.1 or earlier, Android installs the new
+package (`co.jolars.brev`) alongside the old one (`co.jolars.epost`). Add your
+accounts again and verify that you can read mail before removing the old app.
+For Outlook.com, add the new redirect URI above to your existing registration.
 
 Download the signed APK from [GitHub
 Releases](https://github.com/jolars/brev/releases/latest). To receive updates

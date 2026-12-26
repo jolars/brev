@@ -112,7 +112,7 @@ fn handle(input: &str) -> Result<Value> {
 
 /// Process an Android request without exposing server diagnostics or credentials to the UI.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_co_jolars_epost_MailEngine_call(
+pub extern "system" fn Java_co_jolars_brev_MailEngine_call(
     mut env: JNIEnv,
     _object: JObject,
     input: JString,
