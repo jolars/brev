@@ -1,0 +1,13 @@
+# Changelog
+
+## [0.2.0](https://github.com/jolars/epost-android/compare/v0.1.0...v0.2.0) (2026-12-26)
+
+### Features
+
+- build an Android email client with a Rust mail engine ([`dc3f4cb`](https://github.com/jolars/epost-android/commit/dc3f4cb3a0a62a2d39b865e3c97dfdb1416c27f1))
+- verify KU mail delivery with IMAP and direct EWS ([`f09ec9f`](https://github.com/jolars/epost-android/commit/f09ec9fff67123d1dcba003745143d165d49c104))
+- prototype Exchange ActiveSync sign-in and folder discovery ([`3c676e9`](https://github.com/jolars/epost-android/commit/3c676e971bee94e8402505cc1839d4858b5e3b13))
+
+### Bug Fixes
+
+- use double-slash for outlook account ([`ae28932`](https://github.com/jolars/epost-android/commit/ae289327e8e2a1bee0c1747c4bb47e5b3c650038))
