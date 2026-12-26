@@ -29,10 +29,14 @@ allow password access to both services. The other providers use IMAP and SMTP.
 Gmail's Archive view opens All Mail.
 
 For personal Outlook.com accounts, use a public Microsoft app registration that
-accepts personal accounts. Register `co.jolars.epost:/oauth2redirect` as a
-mobile and desktop redirect URI. Epost requests delegated
-`IMAP.AccessAsUser.All`, `SMTP.Send`, and `offline_access` permissions. Enable
-IMAP in Outlook.com.
+accepts personal accounts. Under **Authentication → Mobile and desktop
+applications**, register the custom redirect URI for each build you use.
+
+- Debug – `co.jolars.epost.debug://auth/oauth2redirect`
+- Personal – `co.jolars.epost://auth/oauth2redirect`
+
+Epost requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
+`offline_access` permissions. Enable IMAP in Outlook.com.
 
 ## Current limits
 

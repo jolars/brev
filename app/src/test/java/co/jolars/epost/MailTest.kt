@@ -1,10 +1,19 @@
 package co.jolars.epost
 
+import java.net.URI
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class MailTest {
+    @Test
+    fun outlookRedirectHasTheRegisteredSchemeHostAndPath() {
+        val uri = URI(OUTLOOK_REDIRECT_URI)
+        assertEquals(BuildConfig.APPLICATION_ID, uri.scheme)
+        assertEquals("auth", uri.host)
+        assertEquals("/oauth2redirect", uri.path)
+    }
+
     private val response =
         JSONObject(
             """{"before":5,"messages":[{"uid":3000000001,"validity":4000000000,

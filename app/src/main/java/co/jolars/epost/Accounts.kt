@@ -63,11 +63,13 @@ class AccountStore(context: Context, name: String = "accounts") {
     }
 }
 
+internal const val OUTLOOK_REDIRECT_URI = "${BuildConfig.APPLICATION_ID}://auth/oauth2redirect"
+
 object Outlook {
     private const val base = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
     private val config =
         AuthorizationServiceConfiguration("$base/authorize".toUri(), "$base/token".toUri())
-    val redirect = "${BuildConfig.APPLICATION_ID}:/oauth2redirect".toUri()
+    val redirect = OUTLOOK_REDIRECT_URI.toUri()
 
     fun request(clientId: String, address: String): AuthorizationRequest =
         AuthorizationRequest.Builder(config, clientId, ResponseTypeValues.CODE, redirect)
