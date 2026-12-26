@@ -46,7 +46,23 @@ notifications, or offline mailbox. Unsent drafts live in memory and can be lost
 if Android stops the app. Archiving requires IMAP MOVE and an existing
 destination folder.
 
-## Build and install
+## Install and update
+
+Download the signed APK from [GitHub
+Releases](https://github.com/jolars/epost-android/releases/latest). To receive
+updates through [Obtainium](https://obtainium.imranr.dev/), add
+`https://github.com/jolars/epost-android` as a GitHub source and install the
+first release through Obtainium. For a private repository, use a fine-grained
+token limited to this repository with read access to Contents. Enable background
+checks and silent installs in Obtainium. Android may still ask you to confirm an
+update.
+
+The debug app can stay installed alongside the release. Add your accounts once
+in the release app. A locally signed personal build uses the same package name
+as the release and a different key. Uninstalling that build removes its local
+accounts and drafts.
+
+## Build locally
 
 On x86-64 Linux, use Nix and devenv. The project environment enables the
 [Android SDK license](https://developer.android.com/studio/terms) and provides
@@ -65,8 +81,8 @@ devenv shell -- adb install -r app/build/outputs/apk/personal/app-personal.apk
 ```
 
 The personal build disables debugging and uses this computer's Android debug
-signing key. Keep the key for future updates. Use a dedicated release key before
-distributing the app.
+signing key. For development alongside the signed app, use
+`devenv shell -- ./gradlew :app:installDebug`.
 
 The [desktop prototype](prototype/) contains separate TypeScript checks for KU
 mail protocols. See [AGENTS.md](AGENTS.md) for development checks.

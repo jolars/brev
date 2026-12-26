@@ -12,6 +12,15 @@ val cargoVersion =
         .substringAfter('"')
         .substringBefore('"')
 
+// Reserve three decimal digits each for the minor and patch release.
+val versionParts = cargoVersion.split('.').map { it.toInt() }
+
+require(versionParts.size == 3 && versionParts.all { it in 0..999 })
+
+val androidVersionCode = versionParts.fold(0) { code, part -> code * 1000 + part }
+
+require(androidVersionCode > 0)
+
 android {
     namespace = "co.jolars.epost"
     compileSdk = 36
@@ -22,7 +31,7 @@ android {
         targetSdk = 36
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
+        versionCode = androidVersionCode
         versionName = cargoVersion
         manifestPlaceholders["appAuthRedirectScheme"] = "co.jolars.epost"
     }

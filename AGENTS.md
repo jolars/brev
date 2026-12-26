@@ -42,5 +42,13 @@ real messages, and signing keys out of logs and source control.
 - Keep Rust 1.100 compatibility. Track the Cargo, devenv, and npm lockfiles and
   the Gradle wrapper.
 - Add a regression test when fixing observable behavior.
-- Use Conventional Commits. Versionary reads the version from `Cargo.toml`. Let
-  Versionary generate `CHANGELOG.md` when releases are enabled.
+- Use Conventional Commits. Versionary uses direct mode after CI on `main`. It
+  updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` and creates the release
+  tag. Let Versionary manage those changes. The APK version code uses three
+  decimal places per component of the stable version.
+- On cirrus7, work in `~/projects/epost-android` as `dev`. Run the checks above
+  headlessly. Keep signing keys on the signing runner.
+- When asked to push, check for remote changes first. Watch the CI run for the
+  pushed commit. For a release, verify the signed APK is attached before
+  reporting success. Fast-forward a clean checkout after Versionary pushes its
+  release commit. Never force-push over a release or local changes.
