@@ -498,7 +498,7 @@ class BrevTest {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Settings").assertIsDisplayed()
         ui.onNodeWithContentDescription("Search mail").assertDoesNotExist()
-        ui.onNodeWithText("Compose").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Compose").assertDoesNotExist()
         ui.onNodeWithText("Send delay").performScrollTo().performClick()
         ui.onNodeWithText("20 seconds").performScrollTo().performClick()
         ui.onNodeWithText("20 seconds").assertIsDisplayed()
@@ -587,7 +587,8 @@ class BrevTest {
         }
         ui.setContent { MaterialTheme { Brev(model) } }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Ada").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Compose").performClick()
+        ui.onNodeWithText("Compose").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Compose").assertIsDisplayed().performClick()
         ui.onNodeWithContentDescription("Choose email address").assertIsDisplayed()
         ui.onNodeWithText("To").performClick()
         ui.waitUntil(5000) {
@@ -613,7 +614,7 @@ class BrevTest {
         }
         ui.setContent { MaterialTheme { Brev(model) } }
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
-        val compose = ui.onNodeWithText("Compose")
+        val compose = ui.onNodeWithContentDescription("Compose")
         val edge = compose.fetchSemanticsNode().boundsInRoot.right
         compose.performClick()
         val send = ui.onNodeWithText("Send")
@@ -700,7 +701,8 @@ class BrevTest {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
         waitFor("Conference notes")
-        val composeRight = ui.onNodeWithText("Compose").fetchSemanticsNode().boundsInRoot.right
+        val composeRight =
+            ui.onNodeWithContentDescription("Compose").fetchSemanticsNode().boundsInRoot.right
         ui.onNodeWithText("Conference notes").performClick()
         waitFor("Here are the minutes.")
         waitFor("Mark unread")

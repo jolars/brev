@@ -561,7 +561,10 @@ internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
         shadowElevation = 6.dp,
     ) {
         Row(
-            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            Modifier.padding(
+                horizontal = 6.dp,
+                vertical = if (draft == null && letter == null) 6.dp else 3.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when {
@@ -583,16 +586,13 @@ internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
                     }
                 }
                 letter == null -> {
-                    TextButton(
+                    IconButton(
                         onClick = {
                             model.draft = Draft(model.selected ?: model.accounts.first().key)
                         },
                         enabled = enabled,
-                        colors = buttonColors,
                     ) {
-                        Icon(Icons.Default.Edit, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Compose")
+                        Icon(Icons.Default.Edit, "Compose")
                     }
                 }
                 else -> {
