@@ -183,6 +183,9 @@ internal fun Brev(model: MailModel) {
                     message != null && draft == null && isSystemInDarkTheme() -> Color(0xff191a1f)
                     else -> MaterialTheme.colorScheme.surface
                 },
+            contentColor =
+                if (mailbox) MaterialTheme.colorScheme.onBackground
+                else MaterialTheme.colorScheme.onSurface,
         ) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Column {

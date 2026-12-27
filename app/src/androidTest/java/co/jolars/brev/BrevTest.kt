@@ -2,12 +2,18 @@ package co.jolars.brev
 
 import android.app.Application
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -549,7 +555,17 @@ class BrevTest {
                 }
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        val night =
+            Configuration(app.resources.configuration).apply {
+                uiMode =
+                    (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        Configuration.UI_MODE_NIGHT_YES
+            }
+        ui.setContent {
+            CompositionLocalProvider(LocalConfiguration provides night) {
+                MaterialTheme(colorScheme = darkColorScheme()) { Brev(model) }
+            }
+        }
         fun waitFor(label: String) {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
@@ -557,6 +573,17 @@ class BrevTest {
         ui.onNodeWithText("Conference notes").performClick()
         waitFor("Here are the minutes.")
         waitFor("Mark unread")
+        fun assertLightForeground(node: SemanticsNodeInteraction) {
+            val pixels = node.captureToImage().toPixelMap()
+            assertTrue(
+                (0 until pixels.height).any { y ->
+                    (0 until pixels.width).any { x -> pixels[x, y].luminance() > 0.45f }
+                }
+            )
+        }
+        assertLightForeground(ui.onNodeWithText("Conference notes"))
+        assertLightForeground(ui.onNodeWithText("Rita"))
+        assertLightForeground(ui.onNodeWithContentDescription("Archive"))
         ui.onNodeWithText("Reply all").assertIsDisplayed()
         ui.onNodeWithContentDescription("Forward").assertIsDisplayed()
         ui.onNodeWithContentDescription("Reply").performClick()
