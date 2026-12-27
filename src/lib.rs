@@ -158,7 +158,8 @@ pub extern "system" fn Java_co_jolars_brev_MailEngine_call(
     .unwrap_or(Err(
         "Mail operation failed. Check your mailbox before retrying.",
     ));
-    let json = reply.unwrap_or_else(|error| json!({"error": error}));
+    let json = reply
+        .unwrap_or_else(|error| json!({"error": error, "retryable": error == incoming::NETWORK}));
     env.new_string(json.to_string())
         .map(|s| s.into_raw())
         .unwrap_or_default()

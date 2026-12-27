@@ -81,11 +81,13 @@ internal fun scheduleFetch(app: Application, intervals: Set<FetchInterval>) {
 
 private const val SYNC = 101
 
-internal fun scheduleSync(app: Application) {
+internal const val MOVES = 102
+
+internal fun scheduleSync(app: Application, id: Int = SYNC) {
     val scheduler = app.getSystemService(JobScheduler::class.java)
-    if (scheduler.getPendingJob(SYNC) == null) {
+    if (scheduler.getPendingJob(id) == null) {
         val job =
-            JobInfo.Builder(SYNC, ComponentName(app, FetchService::class.java))
+            JobInfo.Builder(id, ComponentName(app, FetchService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .build()
@@ -103,12 +105,16 @@ class FetchService : JobService() {
             FetchInterval.entries.firstOrNull {
                 it.minutes == params.jobId && it != FetchInterval.Manual
             }
-        if (interval == null && params.jobId != SYNC) return false
+        if (interval == null && params.jobId != SYNC && params.jobId != MOVES) return false
         jobs[params.jobId] = scope.launch {
+            var retry = params.jobId == MOVES
             try {
                 val client = MailClient.shared(application)
-                if (interval != null) client.fetch(interval)
-                client.sync(interval)
+                if (params.jobId == MOVES) retry = client.retryMoves()
+                else {
+                    if (interval != null) client.fetch(interval)
+                    client.sync(interval)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -116,7 +122,7 @@ class FetchService : JobService() {
             } finally {
                 if (isActive) {
                     jobs.remove(params.jobId)
-                    jobFinished(params, false)
+                    jobFinished(params, retry)
                 }
             }
         }
@@ -125,7 +131,7 @@ class FetchService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         jobs.remove(params.jobId)?.cancel()
-        return params.jobId == SYNC
+        return params.jobId == SYNC || params.jobId == MOVES
     }
 
     override fun onDestroy() {

@@ -12,7 +12,7 @@ use std::{
 };
 
 type Mailbox = Session<StreamOwned<ClientConnection, TcpStream>>;
-const NETWORK: &str = "Could not connect securely. Check your network.";
+pub(super) const NETWORK: &str = "Could not connect securely. Check your network.";
 const REFRESH: &str = "The mailbox changed. Refresh and try again.";
 
 struct Outlook<'a>(&'a Account);
@@ -26,6 +26,13 @@ impl imap::Authenticator for Outlook<'_> {
             "user={}\x01auth=Bearer {}\x01\x01",
             self.0.login, self.0.secret
         )
+    }
+}
+
+fn imap_error(error: imap::Error, fallback: &'static str) -> &'static str {
+    match error {
+        imap::Error::Io(_) | imap::Error::ConnectionLost => NETWORK,
+        _ => fallback,
     }
 }
 
@@ -65,7 +72,12 @@ fn connect(account: &Account) -> Result<Mailbox> {
     } else {
         client.login(&account.login, &account.secret)
     }
-    .map_err(|_| "IMAP sign-in failed. Check your credentials and provider settings.")
+    .map_err(|(error, _)| {
+        imap_error(
+            error,
+            "IMAP sign-in failed. Check your credentials and provider settings.",
+        )
+    })
 }
 
 fn summary(header: &[u8], sent: bool) -> Value {
@@ -162,7 +174,7 @@ fn select(
     } else {
         session.examine(name)
     }
-    .map_err(|_| REFRESH)?;
+    .map_err(|error| imap_error(error, REFRESH))?;
     if selected.uid_validity != Some(id.validity) || id.uid == 0 {
         return Err(REFRESH);
     }
@@ -188,9 +200,14 @@ fn move_message(
     }
     let name = folder_name(session, provider, destination);
     let uid = select(session, provider, id, true)?;
-    session.uid_mv(uid, name).map_err(|_| match destination {
-        Folder::Trash => "Could not move the message to Trash.",
-        _ => "Archive is unavailable on this server.",
+    session.uid_mv(uid, name).map_err(|error| {
+        imap_error(
+            error,
+            match destination {
+                Folder::Trash => "Could not move the message to Trash.",
+                _ => "Archive is unavailable on this server.",
+            },
+        )
     })?;
     Ok(json!({}))
 }
@@ -375,6 +392,15 @@ mod tests {
         assert!(is_trash(&[NameAttribute::Unmarked, role.clone()]));
         assert!(!is_trash(&[NameAttribute::NoSelect, role]));
         assert!(!is_trash(&[NameAttribute::from(r"\Archive")]));
+    }
+
+    #[test]
+    fn only_transport_errors_queue_a_move_for_retry() {
+        assert_eq!(imap_error(imap::Error::ConnectionLost, REFRESH), NETWORK);
+        assert_eq!(
+            imap_error(imap::Error::No("denied".into()), REFRESH),
+            REFRESH
+        );
     }
 
     #[test]

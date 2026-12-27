@@ -129,7 +129,10 @@ object Outlook {
             state.performActionWithFreshTokens(service) { accessToken, _, error ->
                 if (accessToken == null || error != null) {
                     continuation.resumeWithException(
-                        MailFailure("Please add your Outlook account again to sign in.")
+                        MailFailure(
+                            "Please add your Outlook account again to sign in.",
+                            retryable = error?.cause is java.io.IOException,
+                        )
                     )
                 } else continuation.resume(accessToken)
             }

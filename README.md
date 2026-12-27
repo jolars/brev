@@ -19,6 +19,11 @@ archive messages from Inbox and Trash. To change either gesture or turn it off,
 open **Settings** and select **Swipe gestures**. Your choices apply to all
 accounts.
 
+The message disappears immediately. Brev saves pending moves on your phone and
+retries when the network returns, even if automatic fetching is off. The
+destination folder shows the message after it syncs. If the server rejects a
+move, the message reappears in its original folder.
+
 ## Choose a recipient
 
 Tap **To** to see recent correspondents from the sending account. Select

@@ -1,0 +1,47 @@
+package co.jolars.brev
+
+import org.json.JSONObject
+
+// A UID identifies mail only within an account, source folder and UIDVALIDITY.
+internal data class Move(
+    val owner: String,
+    val folder: Folder,
+    val validity: Long,
+    val uid: Long,
+    val action: SwipeAction,
+) {
+    init {
+        require(action.availableIn(folder))
+    }
+
+    val key
+        get() = "$owner/$folder/$validity/$uid"
+
+    val destination
+        get() = if (action == SwipeAction.Delete) Folder.Trash else Folder.Archive
+
+    fun request() =
+        JSONObject()
+            .put("op", action.name.lowercase())
+            .put(
+                "id",
+                JSONObject().put("folder", folder.name).put("validity", validity).put("uid", uid),
+            )
+
+    companion object {
+        fun parse(owner: String, request: JSONObject): Move {
+            val id = request.getJSONObject("id")
+            val action =
+                SwipeAction.entries.single { it.name.equals(request.getString("op"), true) }
+            return Move(
+                owner,
+                Folder.valueOf(id.getString("folder")),
+                id.getLong("validity"),
+                id.getLong("uid"),
+                action,
+            )
+        }
+    }
+}
+
+internal data class MoveResult(val move: Move, val error: String? = null)

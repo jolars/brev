@@ -80,8 +80,8 @@ internal constructor(
     var folder by mutableStateOf(Folder.Inbox)
         private set
 
-    var letters by mutableStateOf(emptyList<Letter>())
-        private set
+    private var rows by mutableStateOf(emptyList<Letter>())
+    val letters by derivedStateOf { rows.filterNot { it.key in client.moving } }
 
     private var older by mutableStateOf(emptyMap<String, Int>())
     val more
@@ -103,17 +103,42 @@ internal constructor(
     var draft by mutableStateOf<Draft?>(null)
     var query by mutableStateOf("")
 
-    var matches by mutableStateOf<List<Letter>?>(null)
-        private set
+    private var hits by mutableStateOf<List<Letter>?>(null)
+    val matches by derivedStateOf { hits?.filterNot { it.key in client.moving } }
 
     init {
         viewModelScope.launch {
+            client.results.collect { (move, error) ->
+                if (error != null) notice = error
+                else {
+                    rows = rows.filterNot { it.key == move.key }
+                    hits = hits?.filterNot { it.key == move.key }
+                    if (
+                        folder == move.destination && (selected == null || selected == move.owner)
+                    ) {
+                        launch {
+                            try {
+                                client.page(move.owner, move.destination, 0, notify = true)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                /* Refresh again on the next sync. */
+                            }
+                        }
+                    }
+                    if (folder == move.folder && (selected == null || selected == move.owner))
+                        notice =
+                            if (move.action == SwipeAction.Archive) "Archived" else "Moved to Trash"
+                }
+            }
+        }
+        viewModelScope.launch {
             snapshotFlow { Triple(query.trim(), folder, selected) }
                 .collectLatest { (term, target, owner) ->
-                    matches = null
+                    hits = null
                     if (term.isNotEmpty()) {
                         delay(200)
-                        matches =
+                        hits =
                             accounts
                                 .filter { owner == null || owner == it.key }
                                 .flatMap {
@@ -130,9 +155,7 @@ internal constructor(
                     if (target != folder || (selected != null && selected != key)) return@launch
                     val page = client.cached(key, target) ?: return@launch
                     if (!busy && folder == target && (selected == null || selected == key)) {
-                        applyPages(
-                            mapOf(key to page.withHistory(letters, older[key] ?: page.before))
-                        )
+                        applyPages(mapOf(key to page.withHistory(rows, older[key] ?: page.before)))
                     }
                 }
             }
@@ -208,7 +231,7 @@ internal constructor(
         scheduleFetches()
         selected = account.key
         folder = Folder.Inbox
-        letters = first.letters
+        rows = first.letters
         older = mapOf(account.key to first.before)
         query = ""
         adding = false
@@ -220,7 +243,7 @@ internal constructor(
         selected = null
         folder = Folder.Inbox
         query = ""
-        letters = emptyList()
+        rows = emptyList()
         older = emptyMap()
         if (accounts.isNotEmpty()) showFolder()
     }
@@ -236,7 +259,7 @@ internal constructor(
         work {
             if (selected != owner || folder != target) {
                 query = ""
-                letters = emptyList()
+                rows = emptyList()
                 older = emptyMap()
             }
             selected = owner
@@ -302,8 +325,8 @@ internal constructor(
     }
 
     private fun applyPages(results: Map<String, Page>, loadMore: Boolean = false) {
-        val previous = if (loadMore) letters else letters.filterNot { it.owner in results }
-        letters =
+        val previous = if (loadMore) rows else rows.filterNot { it.owner in results }
+        rows =
             (previous + results.values.flatMap { it.letters })
                 .distinctBy { it.key }
                 .sortedByDescending { it.time }
@@ -352,21 +375,21 @@ internal constructor(
 
     private suspend fun mark(letter: Letter, seen: Boolean) {
         client.call(letter.owner, letter.request("seen").put("seen", seen))
-        letters = letters.map { if (it.key == letter.key) it.copy(seen = seen) else it }
-        matches = matches?.map { if (it.key == letter.key) it.copy(seen = seen) else it }
+        rows = rows.map { if (it.key == letter.key) it.copy(seen = seen) else it }
+        hits = hits?.map { if (it.key == letter.key) it.copy(seen = seen) else it }
         if (opened?.key == letter.key) opened = letter.copy(seen = seen)
     }
 
     fun toggle(letter: Letter) = work { mark(letter, !letter.seen) }
 
-    fun move(letter: Letter, action: SwipeAction) = work {
-        if (!action.availableIn(letter.folder)) return@work
-        client.call(letter.owner, letter.request(action.name.lowercase()))
-        letters = letters.filterNot { it.key == letter.key }
-        matches = matches?.filterNot { it.key == letter.key }
-        opened = null
-        body = null
-        notice = if (action == SwipeAction.Archive) "Archived" else "Moved to Trash"
+    fun move(letter: Letter, action: SwipeAction) {
+        if (!action.availableIn(letter.folder) || letter.key in client.moving) return
+        client.move(letter, action)
+        if (opened?.key == letter.key) {
+            opened = null
+            body = null
+        }
+        notice = null
     }
 
     private val app

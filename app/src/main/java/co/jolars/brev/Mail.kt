@@ -177,7 +177,7 @@ class Page(val letters: List<Letter>, val before: Int) {
 
 fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 
-class MailFailure(message: String) : Exception(message)
+class MailFailure(message: String, val retryable: Boolean = false) : Exception(message)
 
 object MailEngine {
     init {
@@ -189,7 +189,8 @@ object MailEngine {
     fun execute(account: Account, credential: String, request: JSONObject): JSONObject {
         val payload = request.put("account", account.json(credential))
         val response = JSONObject(call(payload.toString()))
-        if (response.has("error")) throw MailFailure(response.getString("error"))
+        if (response.has("error"))
+            throw MailFailure(response.getString("error"), response.optBoolean("retryable"))
         return response
     }
 }

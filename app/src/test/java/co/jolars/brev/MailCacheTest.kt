@@ -40,6 +40,26 @@ class MailCacheTest {
             )
 
     @Test
+    fun queuedMovesSurviveRestartAndKeepOriginalUntilConfirmed() {
+        val cache = cache()
+        cache.put("a", Folder.Inbox, page(1..2))
+        val first = Move("a", Folder.Inbox, 2, 1, SwipeAction.Delete)
+        val second = Move("a", Folder.Inbox, 2, 2, SwipeAction.Archive)
+        cache.saveMoves("a", listOf(first, second))
+        val reopened = cache()
+        assertEquals(listOf(first, second), reopened.moves("a"))
+        assertTrue(reopened.moves("b").isEmpty())
+        assertEquals(2, reopened.local("a", Folder.Inbox)!!.letters.size)
+        reopened.change("a", first.request())
+        reopened.saveMoves("a", emptyList())
+        assertEquals(listOf(2L), cache.local("a", Folder.Inbox)!!.letters.map { it.uid })
+        assertTrue(cache.moves("a").isEmpty())
+        cache.saveMoves("a", listOf(second))
+        cache.remove("a")
+        assertTrue(cache.moves("a").isEmpty())
+    }
+
+    @Test
     fun upgradeRefreshesMissingAttachmentMetadataWithoutDiscardingOfflineMail() {
         val old = page(1..2)
         old.getJSONArray("messages").getJSONObject(0).remove("files")

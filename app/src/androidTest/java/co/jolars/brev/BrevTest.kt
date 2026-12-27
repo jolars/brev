@@ -192,13 +192,50 @@ class BrevTest {
     }
 
     @Test
-    fun swipesMoveMessagesOnlyAfterSuccessfulRequests() {
+    fun offlineMovesRetryInOrderAfterRestart() {
+        val store = AccountStore(app, "move-retry-test")
+        val owner = "offline@example.org"
+        store.cache.remove(owner)
+        store.save(listOf(Account(Provider.Fastmail, owner, owner, "fake")))
+        val moves =
+            listOf(
+                Move(owner, Folder.Inbox, 2, 7, SwipeAction.Archive),
+                Move(owner, Folder.Inbox, 2, 8, SwipeAction.Delete),
+            )
+        store.cache.saveMoves(owner, moves)
+        val attempts = CopyOnWriteArrayList<Move>()
+        fun client() =
+            MailClient(
+                app,
+                store,
+                { _, _, request ->
+                    attempts.add(Move.parse(owner, request))
+                    if (attempts.size == 1) throw MailFailure("Offline", retryable = true)
+                    JSONObject()
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            val offline = client()
+            assertTrue(offline.retryMoves())
+            assertEquals(moves.map { it.key }.toSet(), offline.moving.keys.toSet())
+            val online = client()
+            assertFalse(online.retryMoves())
+            assertTrue(online.moving.isEmpty())
+        }
+        assertEquals(listOf(moves.first()) + moves, attempts)
+        assertTrue(store.cache.moves(owner).isEmpty())
+        store.save(emptyList())
+    }
+
+    @Test
+    fun swipesHideImmediatelyAndRestoreRejectedMoves() {
         val store = AccountStore(app, "swipe-test")
         store.cache.remove("ada@example.org")
         store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
         val settings = app.getSharedPreferences("swipe-test", 0)
         settings.edit().clear().apply()
         val moves = CopyOnWriteArrayList<String>()
+        val release = java.util.concurrent.CountDownLatch(1)
         val model = ui.runOnUiThread {
             MailModel(app, store, settings) { _, _, request ->
                 val op = request.getString("op")
@@ -210,7 +247,10 @@ class BrevTest {
                 } else {
                     val id = request.getJSONObject("id")
                     moves.add("$op ${id.getString("folder")} ${id.getLong("uid")}")
-                    if (moves.size == 1) throw MailFailure("Move failed")
+                    if (moves.size == 1) {
+                        release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                        throw MailFailure("Move failed")
+                    }
                     JSONObject()
                 }
             }
@@ -229,6 +269,13 @@ class BrevTest {
         }
         ui.runOnIdle { assertTrue(moves.isEmpty()) }
         inbox.performTouchInput { swipeLeft() }
+        try {
+            ui.waitUntil(5000) { moves.isNotEmpty() }
+            inbox.assertDoesNotExist()
+            ui.runOnIdle { assertFalse(model.busy) }
+        } finally {
+            release.countDown()
+        }
         waitFor("Move failed")
         inbox.assertIsDisplayed().performTouchInput { swipeLeft() }
         waitFor("Moved to Trash")
@@ -289,12 +336,14 @@ class BrevTest {
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isEmpty() }
         ui.runOnIdle { model.setSwipeSettings(model.swipes.copy(right = SwipeAction.None)) }
         ui.onNodeWithText("Two").performTouchInput { swipeRight() }
+        ui.waitUntil(5000) { moves.isNotEmpty() }
         ui.runOnIdle {
             assertEquals(listOf("archive"), moves)
             model.setSwipeSettings(restored.swipes)
         }
         ui.onNodeWithText("Two").performTouchInput { swipeRight() }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Two").fetchSemanticsNodes().isEmpty() }
+        ui.waitUntil(5000) { moves.size == 2 }
         assertEquals(listOf("archive", "delete"), moves)
         store.save(emptyList())
     }

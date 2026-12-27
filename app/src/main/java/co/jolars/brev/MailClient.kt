@@ -36,6 +36,12 @@ internal class MailClient(
     private val cache = store.cache
     private val disk = Mutex()
     private val syncing = Mutex()
+    private val moveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val writing = Mutex()
+    private val drains = mutableMapOf<String, Mutex>()
+    private val queue = mutableListOf<Move>()
+    val moving = mutableStateMapOf<String, Move>()
+    val results = MutableSharedFlow<MoveResult>()
     val updates = MutableSharedFlow<Pair<String, Folder>>()
 
     private suspend fun <T> onDisk(action: MailCache.() -> T) = disk.withLock {
@@ -66,7 +72,11 @@ internal class MailClient(
             }
             if (legacy != null && legacy.length() > 0) store.saveInbox(JSONObject())
         }
+        val savedMoves = onDisk { accounts.flatMap { moves(it.key) } }
+        queue.addAll(savedMoves)
+        savedMoves.forEach { moving[it.key] = it }
         loaded = true
+        if (background && savedMoves.isNotEmpty()) runCatching { scheduleSync(app, MOVES) }
     }
 
     fun reconcile() = schedule(settings.schedules(accounts.map { it.key }).keys)
@@ -88,7 +98,11 @@ internal class MailClient(
         lock(key).withLock {
             storage.withLock {
                 val remaining = accounts.filterNot { it.key == key }
-                onDisk { remove(key) }
+                writing.withLock {
+                    onDisk { remove(key) }
+                    queue.removeAll { it.owner == key }
+                    moving.values.filter { it.owner == key }.forEach { moving.remove(it.key) }
+                }
                 if (account == null) {
                     val updated =
                         settings.copy(
@@ -144,15 +158,88 @@ internal class MailClient(
 
     private fun lock(key: String) = requests.getOrPut(key) { Mutex() }
 
+    // The UI hides the row synchronously. Persist before starting IMAP, independently
+    // of the account request lock so rapid swipes survive slow connections.
+    fun move(letter: Letter, action: SwipeAction) {
+        val move = Move(letter.owner, letter.folder, letter.validity, letter.uid, action)
+        if (move.key in moving) return
+        moving[move.key] = move
+        moveScope.launch {
+            try {
+                writing.withLock {
+                    if (moving[move.key] !== move) return@launch
+                    onDisk { saveMoves(move.owner, queue.filter { it.owner == move.owner } + move) }
+                    queue.add(move)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                moving.remove(move.key)
+                results.emit(MoveResult(move, "Could not save this move."))
+                return@launch
+            }
+            if (background) runCatching { scheduleSync(app, MOVES) }
+            if (drains[move.owner]?.isLocked != true) drain(move.owner)
+        }
+    }
+
+    suspend fun retryMoves(): Boolean = supervisorScope {
+        load()
+        queue.map { it.owner }.distinct().map { async { drain(it) } }.awaitAll()
+        queue.isNotEmpty()
+    }
+
+    private suspend fun drain(key: String) {
+        val drain = drains.getOrPut(key) { Mutex() }
+        drain.withLock {
+            while (true) {
+                val move = queue.firstOrNull { it.owner == key } ?: return
+                lock(key).withLock {
+                    if (moving[move.key] !== move) return
+                    val account = accounts.first { it.key == key }
+                    val error =
+                        try {
+                            request(account, move.request())
+                            null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: MailFailure) {
+                            if (e.retryable) return
+                            e.message ?: "Move failed."
+                        } catch (_: Exception) {
+                            return
+                        }
+                    // Keep the original cache row until confirmation so a rejection
+                    // restores the message even after navigating away or restarting.
+                    withContext(NonCancellable) {
+                        try {
+                            writing.withLock {
+                                onDisk {
+                                    if (error == null) change(key, move.request())
+                                    saveMoves(key, queue.filter { it.owner == key && it != move })
+                                }
+                                queue.remove(move)
+                            }
+                        } catch (_: Exception) {
+                            return@withContext
+                        }
+                        results.emit(MoveResult(move, error))
+                        moving.remove(move.key)
+                    }
+                    if (move in queue) return
+                }
+            }
+        }
+    }
+
     suspend fun call(key: String, payload: JSONObject) =
         lock(key).withLock {
             val result = request(accounts.first { it.key == key }, payload)
-            if (payload.getString("op") in setOf("archive", "delete", "seen"))
+            if (payload.getString("op") == "seen")
                 onDisk {
                     try {
                         change(key, payload)
                     } catch (_: Exception) {
-                        // A completed server action must not be reported as a failed move.
                         // Reconcile the stale block on the next sync.
                     }
                 }

@@ -109,6 +109,15 @@ internal class MailCache(
         return dir
     }
 
+    fun moves(key: String): List<Move> =
+        JSONArray(read(File(account(key), "moves")) ?: "[]").objects().map { Move.parse(key, it) }
+
+    fun saveMoves(key: String, queue: List<Move>) {
+        val file = File(account(key), "moves")
+        if (queue.isEmpty()) check(!file.exists() || file.delete())
+        else save(file, JSONArray(queue.map { it.request() }).toString())
+    }
+
     fun remove(key: String) {
         account(key).deleteRecursively()
     }
