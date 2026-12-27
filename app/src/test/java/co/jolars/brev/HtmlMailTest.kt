@@ -1,10 +1,24 @@
 package co.jolars.brev
 
+import kotlinx.coroutines.runBlocking
 import org.jsoup.Jsoup
 import org.junit.Assert.*
 import org.junit.Test
 
 class HtmlMailTest {
+    @Test
+    fun readerSelectsTheFinalRepresentationBeforeDisplay() = runBlocking {
+        val ready = MessageBody("Fallback", "<p>Formatted</p>").prepareReader()
+        assertTrue(ready.display!!.document(false).contains("Formatted"))
+        assertEquals("Fallback", ready.message.text)
+        assertSame(
+            ready.display,
+            ready.copy(message = ready.message.copy(text = "Updated")).display,
+        )
+        assertNull(MessageBody("Plain").prepareReader().display)
+        assertNull(MessageBody("Fallback", "<script>blocked()</script>").prepareReader().display)
+    }
+
     @Test
     fun preservesLayoutsAndAllowsOnlyImagesAfterConsent() {
         val mail =

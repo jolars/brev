@@ -84,8 +84,10 @@ class BrevTest {
     @Test
     fun imageConsentIsLimitedToOneOpenMessage() {
         val key = mutableStateOf("first")
-        val message =
+        val message = runBlocking {
             MessageBody("Fallback", """<p>Text</p><img src="https://example.org/pixel">""")
+                .prepareReader()
+        }
         ui.setContent {
             Column {
                 MessageContent(message, key.value) { _, allow, _ ->

@@ -114,9 +114,22 @@ internal class MailHtml private constructor(private val markup: String, val remo
     }
 }
 
+// Publish the text and the selected representation together. A null display
+// means plain text is final, never that HTML preparation is still pending.
+internal data class ReaderBody(val message: MessageBody, val display: MailHtml?)
+
+internal suspend fun MessageBody.prepareReader(): ReaderBody {
+    val source = html ?: return ReaderBody(this, null)
+    val display =
+        withContext(Dispatchers.Default) {
+            runCatching { MailHtml.prepare(source, inline) }.getOrNull()
+        }
+    return ReaderBody(this, display)
+}
+
 @Composable
 internal fun MessageContent(
-    message: MessageBody,
+    content: ReaderBody,
     identity: String,
     render: @Composable (MailHtml, Boolean, () -> Unit) -> Unit = { html, images, fail ->
         HtmlView(html, images, fail)
@@ -126,15 +139,7 @@ internal fun MessageContent(
         var plain by remember { mutableStateOf(false) }
         var images by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
-        val html by
-            produceState<MailHtml?>(null, message) {
-                val source = message.html ?: return@produceState
-                value =
-                    withContext(Dispatchers.Default) {
-                        runCatching { MailHtml.prepare(source, message.inline) }.getOrNull()
-                    }
-            }
-        val display = html
+        val display = content.display
         if (display != null && !failed) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ plain = !plain }) { Text(if (plain) "Show HTML" else "Plain text") }
@@ -143,7 +148,7 @@ internal fun MessageContent(
             }
         }
         if (display == null || plain || failed) {
-            Text(message.text, fontSize = 17.sp, lineHeight = 26.sp)
+            Text(content.message.text, fontSize = 17.sp, lineHeight = 26.sp)
         } else
             key(images, display) {
                 render(display, images) { failed = true }
@@ -160,6 +165,8 @@ private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {
         AndroidView(
             modifier = Modifier.fillMaxWidth().wrapContentHeight(),
             factory = {
+                // Hide the WebView's blank initial frame, especially in dark mode.
+                web.alpha = 0f
                 web.settings.apply {
                     javaScriptEnabled = false
                     allowContentAccess = false
@@ -177,6 +184,15 @@ private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {
                 web.setDownloadListener { _, _, _, _, _ -> }
                 web.webViewClient =
                     object : WebViewClient() {
+                        override fun onPageCommitVisible(view: WebView, url: String) {
+                            view.alpha = 1f
+                        }
+
+                        override fun onPageFinished(view: WebView, url: String) {
+                            // Some WebView implementations skip commit callbacks for data URLs.
+                            view.alpha = 1f
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView,
                             request: WebResourceRequest,

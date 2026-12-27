@@ -183,7 +183,20 @@ internal fun Brev(model: MailModel) {
         ) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Column {
-                    if (model.busy && !model.refreshing)
+                    val waitingForBody = model.opening && message != null && model.body == null
+                    val showLoading by
+                        produceState(false, waitingForBody, message?.key) {
+                            value = false
+                            if (waitingForBody) {
+                                delay(250)
+                                value = true
+                            }
+                        }
+                    if (
+                        model.busy &&
+                            !model.refreshing &&
+                            (!model.opening || (waitingForBody && showLoading))
+                    )
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
                     else Spacer(Modifier.height(3.dp))
                     if (notice != null) {

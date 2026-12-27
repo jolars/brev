@@ -555,16 +555,12 @@ fun Reader(model: MailModel, letter: Letter) {
                     )
                     HorizontalDivider(Modifier.padding(vertical = 20.dp))
                     val message = model.body
-                    message?.invitation?.let { InvitationCard(model, letter, it) }
+                    message?.message?.invitation?.let { InvitationCard(model, letter, it) }
                     if (message != null) MessageContent(message, letter.key)
-                    else
-                        Text(
-                            if (model.busy) "Loading…" else "Message unavailable",
-                            fontSize = 17.sp,
-                        )
+                    else if (!model.busy) Text("Message unavailable", fontSize = 17.sp)
                 }
             }
-            model.body?.let { MessageFiles(model, letter, it) }
+            model.body?.message?.let { MessageFiles(model, letter, it) }
         }
         val colors = MaterialTheme.colorScheme
         val enabled = !model.busy
@@ -601,7 +597,7 @@ fun Reader(model: MailModel, letter: Letter) {
                 }
                 IconButton(
                     onClick = {
-                        model.body?.let {
+                        model.body?.message?.let {
                             model.draft = Draft.forward(letter, it, date(letter.time, true))
                         }
                     },

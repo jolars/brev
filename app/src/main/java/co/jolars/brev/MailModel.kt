@@ -99,7 +99,10 @@ internal constructor(
     var notice by mutableStateOf<String?>(null)
     var adding by mutableStateOf(false)
     var opened by mutableStateOf<Letter?>(null)
-    var body by mutableStateOf<MessageBody?>(null)
+    internal var body by mutableStateOf<ReaderBody?>(null)
+    internal var opening by mutableStateOf(false)
+        private set
+
     var draft by mutableStateOf<Draft?>(null)
     var query by mutableStateOf("")
 
@@ -195,6 +198,7 @@ internal constructor(
             } catch (_: Exception) {
                 notice = "Could not complete the request. Check your connection and account."
             } finally {
+                opening = false
                 refreshing = false
                 busy = false
             }
@@ -335,11 +339,13 @@ internal constructor(
     }
 
     fun open(letter: Letter) = work {
+        opening = true
         opened = letter
         body = null
-        val text = client.read(letter)
+        val prepared = client.read(letter).prepareReader()
+        val text = prepared.message
         if (opened?.key != letter.key) return@work
-        body = text
+        body = prepared
         if (!letter.seen) mark(letter, true)
         val calendar =
             text.files.firstOrNull { it.mime == "text/calendar" || it.name.endsWith(".ics", true) }
@@ -350,7 +356,8 @@ internal constructor(
                     withContext(Dispatchers.IO) {
                         runCatching { parseInvitation(file.readText()) }.getOrNull()
                     }
-                if (opened?.key == letter.key) body = text.copy(invitation = invitation)
+                if (opened?.key == letter.key)
+                    body = prepared.copy(message = text.copy(invitation = invitation))
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -478,7 +485,8 @@ internal constructor(
                 file.parentFile?.deleteRecursively()
             }
         }
-        if (opened?.key == letter.key) body = message.copy(inline = inline)
+        val prepared = message.copy(inline = inline).prepareReader()
+        if (opened?.key == letter.key) body = prepared
     }
 
     fun replyAll(letter: Letter) = work {
