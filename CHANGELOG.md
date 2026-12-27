@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0](https://github.com/jolars/brev/compare/v0.8.0...v0.9.0) (2026-12-27)
+
+### Features
+
+- show blocked remote images in a compact reader banner ([`7b4fc61`](https://github.com/jolars/brev/commit/7b4fc61229a7dbf893be2a6b59cf70afcb877c15))
+- move the message format switch to the reader overflow menu ([`67479ef`](https://github.com/jolars/brev/commit/67479ef1ddc603ccc9c2f6020f8b8d07f5909322))
+
+### Bug Fixes
+
+- avoid flashing plain text while opening HTML mail ([`e4b9005`](https://github.com/jolars/brev/commit/e4b900520b32515795a579ace875d9eeb5e61b8a))
+
 ## [0.8.0](https://github.com/jolars/brev/compare/v0.7.0...v0.8.0) (2026-12-27)
 
 ### Features
