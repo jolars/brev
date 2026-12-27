@@ -3,6 +3,8 @@ package co.jolars.brev
 import android.content.Intent
 import android.webkit.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -127,33 +129,49 @@ internal suspend fun MessageBody.prepareReader(): ReaderBody {
     return ReaderBody(this, display)
 }
 
+internal class MessageDisplay {
+    var plain by mutableStateOf(false)
+    var images by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+}
+
+@Composable
+internal fun MessageFormatMenu(content: ReaderBody?, state: MessageDisplay) {
+    if (content?.display == null || state.failed) return
+    var expanded by remember(state) { mutableStateOf(false) }
+    Box {
+        Tool(Icons.Default.MoreVert, "Message options") { expanded = true }
+        DropdownMenu(expanded, { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(if (state.plain) "Show HTML" else "Plain text") },
+                onClick = {
+                    expanded = false
+                    state.plain = !state.plain
+                },
+            )
+        }
+    }
+}
+
 @Composable
 internal fun MessageContent(
     content: ReaderBody,
-    identity: String,
+    state: MessageDisplay,
     render: @Composable (MailHtml, Boolean, () -> Unit) -> Unit = { html, images, fail ->
         HtmlView(html, images, fail)
     },
-) =
-    key(identity) {
-        var plain by remember { mutableStateOf(false) }
-        var images by remember { mutableStateOf(false) }
-        var failed by remember { mutableStateOf(false) }
-        val display = content.display
-        if (display != null && !failed) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ plain = !plain }) { Text(if (plain) "Show HTML" else "Plain text") }
-                if (!plain && !images && display.remoteImages)
-                    TextButton({ images = true }) { Text("Load images") }
-            }
-        }
-        if (display == null || plain || failed) {
-            Text(content.message.text, fontSize = 17.sp, lineHeight = 26.sp)
-        } else
-            key(images, display) {
-                render(display, images) { failed = true }
-            }
+) {
+    val display = content.display
+    if (display == null || state.plain || state.failed) {
+        Text(content.message.text, fontSize = 17.sp, lineHeight = 26.sp)
+        return
     }
+    if (!state.images && display.remoteImages)
+        TextButton({ state.images = true }) { Text("Load images") }
+    key(state, state.images, display) {
+        render(display, state.images) { state.failed = true }
+    }
+}
 
 @Composable
 private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {

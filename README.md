@@ -12,11 +12,12 @@ Brev shows saved mail as soon as you open a folder. Pull down to refresh. Search
 covers the sender, subject, and account of messages saved for the current
 folder.
 
-Brev displays HTML when available. Choose **Plain text** to switch to the text
-version and **Show HTML** to switch back. Brev blocks remote images each time
-you open a message. **Load images** allows HTTPS images for that message until
-you close it. Loading images can tell the sender that you opened the message.
-Brev disables scripts and forms and opens web links in your browser.
+Brev displays HTML when available. Open the three-dot menu in the top right of a
+message and choose **Plain text** or **Show HTML** to switch versions. Brev
+blocks remote images each time you open a message. **Load images** allows HTTPS
+images for that message until you close it. Loading images can tell the sender
+that you opened the message. Brev disables scripts and forms and opens web links
+in your browser.
 
 Swipe left on a message to move it to Trash or right to archive it. You can
 archive messages from Inbox and Trash. To change either gesture or turn it off,

@@ -90,7 +90,9 @@ class BrevTest {
         }
         ui.setContent {
             Column {
-                MessageContent(message, key.value) { _, allow, _ ->
+                val state = androidx.compose.runtime.remember(key.value) { MessageDisplay() }
+                MessageFormatMenu(message, state)
+                MessageContent(message, state) { _, allow, _ ->
                     Text(if (allow) "Allowed" else "Blocked")
                 }
             }
@@ -103,8 +105,11 @@ class BrevTest {
         waitBlocked()
         ui.onNodeWithText("Load images").performClick()
         ui.onNodeWithText("Allowed").assertIsDisplayed()
+        ui.onNodeWithText("Plain text").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Message options").performClick()
         ui.onNodeWithText("Plain text").performClick()
         ui.onNodeWithText("Fallback").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Message options").performClick()
         ui.onNodeWithText("Show HTML").performClick()
         ui.onNodeWithText("Allowed").assertIsDisplayed()
         ui.runOnIdle { key.value = "second" }
@@ -521,7 +526,7 @@ class BrevTest {
         ui.onNodeWithText("Write a message").performTextInput("Thanks!")
         ui.onNodeWithText("Send").performClick()
         waitFor("Sent")
-        ui.onNodeWithText("Archive").performClick()
+        ui.onNodeWithContentDescription("Archive").performClick()
         waitFor("Archived")
         ui.onNodeWithText("Conference notes").assertDoesNotExist()
         ui.waitUntil(9000) { requests.size >= 5 }

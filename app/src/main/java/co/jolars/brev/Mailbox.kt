@@ -500,6 +500,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
 
 @Composable
 fun Reader(model: MailModel, letter: Letter) {
+    val display = remember(letter.key) { MessageDisplay() }
     val back = {
         model.opened = null
         model.body = null
@@ -516,8 +517,8 @@ fun Reader(model: MailModel, letter: Letter) {
             Text(if (letter.seen) "Mark unread" else "Mark read")
         }
         if (SwipeAction.Archive.availableIn(letter.folder)) {
-            TextButton({ model.move(letter, SwipeAction.Archive) }, enabled = !model.busy) {
-                Text("Archive")
+            IconButton({ model.move(letter, SwipeAction.Archive) }, enabled = !model.busy) {
+                Icon(painterResource(R.drawable.archive), "Archive")
             }
         }
         if (SwipeAction.Delete.availableIn(letter.folder)) {
@@ -525,6 +526,7 @@ fun Reader(model: MailModel, letter: Letter) {
                 model.move(letter, SwipeAction.Delete)
             }
         }
+        MessageFormatMenu(model.body, display)
     }
     HorizontalDivider()
     val actionInset = if (model.undoable == null) 16.dp else 84.dp
@@ -556,7 +558,7 @@ fun Reader(model: MailModel, letter: Letter) {
                     HorizontalDivider(Modifier.padding(vertical = 20.dp))
                     val message = model.body
                     message?.message?.invitation?.let { InvitationCard(model, letter, it) }
-                    if (message != null) MessageContent(message, letter.key)
+                    if (message != null) MessageContent(message, display)
                     else if (!model.busy) Text("Message unavailable", fontSize = 17.sp)
                 }
             }
