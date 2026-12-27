@@ -89,7 +89,7 @@ internal constructor(
     var notice by mutableStateOf<String?>(null)
     var adding by mutableStateOf(false)
     var opened by mutableStateOf<Letter?>(null)
-    var body by mutableStateOf<String?>(null)
+    var body by mutableStateOf<MessageBody?>(null)
     var draft by mutableStateOf<Draft?>(null)
     var query by mutableStateOf("")
 

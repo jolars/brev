@@ -132,10 +132,10 @@ private fun StorageDialog(model: MailModel, close: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Brev keeps all headers. Choose how much plain text to keep offline. The first download can use a lot of data."
+                    "Brev keeps all headers. Choose how much message content to keep offline. The first download can use a lot of data."
                 )
                 IntervalMenu(
-                    "Keep message text",
+                    "Keep message bodies",
                     settings.retention,
                     Retention.entries,
                     { it.label },
@@ -531,11 +531,9 @@ fun Reader(model: MailModel, letter: Letter) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HorizontalDivider(Modifier.padding(vertical = 20.dp))
-                Text(
-                    model.body ?: if (model.busy) "Loading…" else "Message unavailable",
-                    fontSize = 17.sp,
-                    lineHeight = 26.sp,
-                )
+                val message = model.body
+                if (message != null) MessageContent(message, letter.key)
+                else Text(if (model.busy) "Loading…" else "Message unavailable", fontSize = 17.sp)
             }
         }
         if (letter.folder != Folder.Sent) {

@@ -1,10 +1,38 @@
 package co.jolars.brev
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
+
+data class MessageBody(val text: String, val html: String? = null) {
+    fun encode(): String {
+        val bytes = ByteArrayOutputStream()
+        GZIPOutputStream(bytes).bufferedWriter().use {
+            it.write(JSONObject().put("body", text).put("html", html).toString())
+        }
+        return PREFIX + Base64.getEncoder().encodeToString(bytes.toByteArray())
+    }
+
+    companion object {
+        private const val PREFIX = "\u0000brev-body-1:"
+
+        fun parse(json: JSONObject) =
+            MessageBody(json.getString("body"), json.optString("html").takeIf { it.isNotBlank() })
+
+        fun decode(value: String): MessageBody {
+            if (!value.startsWith(PREFIX)) return MessageBody(value)
+            val bytes = Base64.getDecoder().decode(value.removePrefix(PREFIX))
+            val json = GZIPInputStream(bytes.inputStream()).bufferedReader().use { it.readText() }
+            return parse(JSONObject(json))
+        }
+    }
+}
 
 enum class Retention(val days: Int, val label: String) {
     OnDemand(0, "On demand"),
@@ -154,16 +182,16 @@ internal class MailCache(
     private fun bodyFile(dir: File, uid: Long, date: Long) =
         File(dir, "text/${uid / 256}/$uid.$date")
 
-    fun body(letter: Letter, retention: Retention, value: String? = null): String? {
+    fun body(letter: Letter, retention: Retention, value: MessageBody? = null): MessageBody? {
         val dir = current(letter.owner, letter.folder) ?: return null
         if (dir.name != letter.validity.toString() || !retention.includes(letter.time / 1000))
             return null
         val file = bodyFile(dir, letter.uid, letter.time / 1000)
         if (value != null) {
-            save(file, value)
+            save(file, value.encode())
             return value
         }
-        return read(file)
+        return read(file)?.let(MessageBody::decode)
     }
 
     fun change(key: String, request: JSONObject) {
@@ -215,7 +243,7 @@ internal class MailCache(
         return dir.name.toLong() to targets
     }
 
-    fun saveTexts(
+    fun saveBodies(
         key: String,
         folder: Folder,
         validity: Long,
@@ -239,7 +267,10 @@ internal class MailCache(
                     retention.includes(item.date) &&
                     rowsForBatch.getValue(item.uid / 256).contains(item.uid)
             )
-                save(bodyFile(dir, item.uid, item.date), texts.getString(uid))
+                save(
+                    bodyFile(dir, item.uid, item.date),
+                    MessageBody.parse(texts.getJSONObject(uid)).encode(),
+                )
         }
     }
 }

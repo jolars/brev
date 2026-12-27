@@ -6,8 +6,13 @@ unread, or archive it. Compose a message from any connected address.
 
 Brev shows saved mail as soon as you open a folder. Pull down to refresh. Search
 covers the sender, subject, and account of messages saved for the current
-folder. The reader displays plain text, including text extracted from HTML, and
-never loads remote images.
+folder.
+
+Brev displays HTML when available. Choose **Plain text** to switch to the text
+version and **Show HTML** to switch back. Brev blocks remote images each time
+you open a message. **Load images** allows HTTPS images for that message until
+you close it. Loading images can tell the sender that you opened the message.
+Brev disables scripts and forms and opens web links in your browser.
 
 Swipe left on a message to move it to Trash or right to archive it. You can
 archive messages from Inbox and Trash. To change either gesture or turn it off,
@@ -30,17 +35,18 @@ Brev saves encrypted headers for all messages in Inbox, Archive, Sent, and
 Trash, including accounts set to **Manual**. The first download runs in the
 background. Open Brev or pull down to resume an interrupted download.
 
-Under **Settings**, open **Local mail** to choose how much message text to keep
-on the phone. The default is **90 days**. Choose **30 days**, **One year**, or
-**All mail** to change it. Choose **On demand** to download text only when you
-open a message and discard it afterward. Each account can use its own setting or
-follow the default.
+Under **Settings**, open **Local mail** to choose how much message content to
+keep on the phone. The default is **90 days**. Choose **30 days**, **One year**,
+or **All mail** to change it. Choose **On demand** to download the body only
+when you open a message and discard it afterward. Each account can use its own
+setting or follow the default.
 
-Brev downloads complete messages to extract plain text. The initial download can
-use substantial data, especially for messages with attachments. Brev encrypts
-the saved text and discards attachments and HTML. Shortening the retention
-period removes older text from the phone and leaves server mail unchanged.
-Removing an account clears its local mail.
+Brev downloads complete messages to extract HTML and plain text. The initial
+download can use substantial data, especially for messages with attachments.
+Brev compresses and encrypts both versions. It discards attachments and doesn't
+save remote images with the message. Shortening the retention period removes
+older bodies from the phone and leaves server mail unchanged. Removing an
+account clears its local mail.
 
 ## Add an account
 

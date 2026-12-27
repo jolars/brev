@@ -62,9 +62,9 @@ class MailCacheTest {
         val cache = cache()
         cache.put("a", Folder.Trash, page(1..3))
         val letter = cache.local("a", Folder.Trash)!!.letters.first()
-        cache.body(letter, Retention.All, "text")
+        cache.body(letter, Retention.All, MessageBody("text"))
         cache.change("a", letter.copy(validity = 8).request("archive"))
-        assertEquals("text", cache.body(letter, Retention.All))
+        assertEquals(MessageBody("text"), cache.body(letter, Retention.All))
         cache.change("a", letter.request("archive"))
         assertNull(cache.body(letter, Retention.All))
         cache.reconcile("a", Folder.Trash, 2, listOf(-2L))
@@ -79,15 +79,15 @@ class MailCacheTest {
         cache.put("a", Folder.Archive, page(1..2))
         val letter = cache.local("a", Folder.Archive)!!.letters.first()
         val (validity, pending) = cache.pending("a", Folder.Archive, Retention.All)!!
-        cache.saveTexts(
+        cache.saveBodies(
             "a",
             Folder.Archive,
             validity,
             pending,
-            JSONObject().put("2", "text"),
+            JSONObject().put("2", JSONObject().put("body", "text")),
             Retention.All,
         )
-        assertEquals("text", cache().body(letter, Retention.All))
+        assertEquals(MessageBody("text"), cache().body(letter, Retention.All))
         assertEquals(1, cache.pending("a", Folder.Archive, Retention.All)!!.second.size)
         cache.prune("a", Retention.Month)
         assertNull(cache.body(letter, Retention.All))

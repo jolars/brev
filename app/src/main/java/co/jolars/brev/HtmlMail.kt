@@ -1,0 +1,215 @@
+package co.jolars.brev
+
+import android.content.Intent
+import android.webkit.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
+import org.jsoup.safety.Cleaner
+import org.jsoup.safety.Safelist
+
+private val mailTags =
+    Safelist.relaxed()
+        .addTags(
+            "style",
+            "center",
+            "font",
+            "section",
+            "article",
+            "header",
+            "footer",
+            "main",
+            "figure",
+            "figcaption",
+            "s",
+            "strike",
+            "del",
+            "ins",
+            "mark",
+            "small",
+            "big",
+            "hr",
+            "wbr",
+            "address",
+            "time",
+        )
+        .addAttributes(
+            ":all",
+            "style",
+            "class",
+            "id",
+            "dir",
+            "lang",
+            "align",
+            "valign",
+            "bgcolor",
+            "width",
+            "height",
+            "color",
+            "face",
+            "size",
+            "border",
+            "cellpadding",
+            "cellspacing",
+            "background",
+        )
+        .removeProtocols("img", "src", "http", "https")
+        .addProtocols("img", "src", "https", "data")
+        .addProtocols(":all", "background", "https", "data")
+
+internal class MailHtml private constructor(private val markup: String, val remoteImages: Boolean) {
+    fun document(images: Boolean): String {
+        val sources = if (images) "data: https:" else "data:"
+        return """<!doctype html><html><head>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $sources; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+        <meta name="referrer" content="no-referrer">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>body{margin:0;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>
+        </head><body>$markup</body></html>"""
+    }
+
+    companion object {
+        fun prepare(html: String): MailHtml? {
+            val source = Jsoup.parse(html)
+            source.select("script,iframe,object,embed,svg,template,noscript,video,audio").remove()
+            // Keep the sender's styles, but discard document-level navigation and resource hints.
+            val body = source.body()
+            val wrapper = body.appendElement("div")
+            body.attributes().forEach { wrapper.attr(it.key, it.value) }
+            body.childNodes().toList().filter { it !== wrapper }.forEach { wrapper.appendChild(it) }
+            source.head().select("style").reversed().forEach { body.prependChild(it) }
+            source.select("img[src], [background]").forEach { el ->
+                for (attr in listOf("src", "background")) {
+                    if (el.attr(attr).startsWith("//")) el.attr(attr, "https:" + el.attr(attr))
+                }
+            }
+            val clean = Cleaner(mailTags).clean(source)
+            clean.outputSettings().prettyPrint(false)
+            val content = clean.body()
+            if (content.text().isBlank() && content.selectFirst("img[src], [background]") == null)
+                return null
+            val markup = content.html()
+            val remote =
+                content.select("img[src], [background]").any {
+                    it.attr("src").startsWith("https:", true) ||
+                        it.attr("background").startsWith("https:", true)
+                } || markup.contains("url(", true)
+            return MailHtml(markup, remote)
+        }
+    }
+}
+
+@Composable
+internal fun MessageContent(
+    message: MessageBody,
+    identity: String,
+    render: @Composable (MailHtml, Boolean, () -> Unit) -> Unit = { html, images, fail ->
+        HtmlView(html, images, fail)
+    },
+) =
+    key(identity) {
+        var plain by remember { mutableStateOf(false) }
+        var images by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        val html by
+            produceState<MailHtml?>(null, message) {
+                val source = message.html ?: return@produceState
+                value =
+                    withContext(Dispatchers.Default) {
+                        runCatching { MailHtml.prepare(source) }.getOrNull()
+                    }
+            }
+        val display = html
+        if (display != null && !failed) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ plain = !plain }) { Text(if (plain) "Show HTML" else "Plain text") }
+                if (!plain && !images && display.remoteImages)
+                    TextButton({ images = true }) { Text("Load images") }
+            }
+        }
+        if (display == null || plain || failed) {
+            Text(message.text, fontSize = 17.sp, lineHeight = 26.sp)
+        } else
+            key(images) {
+                render(display, images) { failed = true }
+            }
+    }
+
+@Composable
+private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {
+    val viewContext = androidx.compose.ui.platform.LocalContext.current
+    val web = remember { runCatching { WebView(viewContext) }.getOrNull() }
+    if (web == null) {
+        LaunchedEffect(Unit) { fail() }
+    } else {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+            factory = {
+                web.settings.apply {
+                    javaScriptEnabled = false
+                    allowContentAccess = false
+                    allowFileAccess = false
+                    domStorageEnabled = false
+                    blockNetworkLoads = !images
+                    blockNetworkImage = !images
+                    cacheMode = WebSettings.LOAD_NO_CACHE
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                }
+                CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+                web.setDownloadListener { _, _, _, _, _ -> }
+                web.webViewClient =
+                    object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: WebResourceRequest,
+                        ): Boolean {
+                            if (
+                                request.isForMainFrame &&
+                                    request.hasGesture() &&
+                                    request.url.scheme in setOf("https", "http")
+                            ) {
+                                runCatching {
+                                    view.context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, request.url)
+                                            .addCategory(Intent.CATEGORY_BROWSABLE)
+                                    )
+                                }
+                            }
+                            return true
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView,
+                            request: WebResourceRequest,
+                            error: WebResourceError,
+                        ) {
+                            if (request.isForMainFrame) fail()
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView,
+                            detail: RenderProcessGoneDetail,
+                        ): Boolean {
+                            fail()
+                            return true
+                        }
+                    }
+                val data =
+                    Base64.getEncoder().encodeToString(display.document(images).toByteArray())
+                web.loadData(data, "text/html; charset=utf-8", "base64")
+                web
+            },
+            onRelease = { it.destroy() },
+        )
+    }
+}

@@ -166,12 +166,12 @@ internal class MailClient(
         }
     }
 
-    suspend fun read(letter: Letter): String {
+    suspend fun read(letter: Letter): MessageBody {
         val cached = onDisk {
             runCatching { body(letter, settings.bodies(letter.owner)) }.getOrNull()
         }
         if (cached != null) return cached
-        val text = call(letter.owner, letter.request("open")).getString("body")
+        val text = MessageBody.parse(call(letter.owner, letter.request("open")))
         onDisk { runCatching { body(letter, settings.bodies(letter.owner), text) } }
         return text
     }
@@ -234,7 +234,7 @@ internal class MailClient(
                         .put("validity", validity)
                         .put("uids", JSONArray(keep.map { it.uid }))
                 val texts = request(accounts.first { it.key == key }, payload)
-                onDisk { saveTexts(key, folder, validity, keep, texts, settings.bodies(key)) }
+                onDisk { saveBodies(key, folder, validity, keep, texts, settings.bodies(key)) }
             }
         }
     }

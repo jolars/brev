@@ -194,14 +194,21 @@ fn move_message(
     Ok(json!({}))
 }
 
-fn plain_text(bytes: &[u8]) -> Result<String> {
+fn message_body(bytes: &[u8]) -> Result<Value> {
     let msg = MessageParser::default()
         .parse(bytes)
         .ok_or("Could not decode the message.")?;
-    Ok(msg
+    let text = msg
         .body_text(0)
         .map(|t| t.into_owned())
-        .unwrap_or_else(|| "This message has no text body.".into()))
+        .unwrap_or_else(|| "This message has no text body.".into());
+    let mut result = json!({"body":text});
+    if let Some(mail_parser::PartType::Html(html)) = msg.html_part(0).map(|p| &p.body)
+        && !html.trim().is_empty()
+    {
+        result["html"] = json!(html);
+    }
+    Ok(result)
 }
 
 fn inventory(session: &mut Mailbox, provider: Provider, folder: Folder) -> Result<Value> {
@@ -280,9 +287,9 @@ fn download(
         if let (Some(uid), Some(bytes)) = (item.uid, item.body())
             && uids.contains(&uid)
             && item.size.is_some_and(|size| size as usize == bytes.len())
-            && let Ok(text) = plain_text(bytes)
+            && let Ok(body) = message_body(bytes)
         {
-            texts.insert(uid.to_string(), Value::String(text));
+            texts.insert(uid.to_string(), body);
         }
     }
     Ok(Value::Object(texts))
@@ -329,7 +336,7 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
             if msg.size.is_some_and(|s| s > 8 * 1024 * 1024) {
                 return Err("This message exceeds the 8 MiB reading limit.");
             }
-            Ok(json!({"body":plain_text(msg.body().ok_or(REFRESH)?)?}))
+            message_body(msg.body().ok_or(REFRESH)?)
         }
         Action::Seen { id, seen } => {
             let uid = select(&mut session, account.provider, &id, true)?;
@@ -406,9 +413,19 @@ mod tests {
         assert_eq!(summary(raw, true)["address"], "b@example.org");
     }
     #[test]
-    fn html_is_displayed_as_text() {
-        let text = plain_text(b"Content-Type: text/html\r\n\r\n<p>Hello <b>there</b></p>").unwrap();
-        assert_eq!(text.trim(), "Hello there");
+    fn html_has_a_text_fallback() {
+        let html =
+            message_body(b"Content-Type: text/html\r\n\r\n<p>Hello <b>there</b></p>").unwrap();
+        assert_eq!(html["html"], "<p>Hello <b>there</b></p>");
+        assert_eq!(html["body"].as_str().unwrap().trim(), "Hello there");
+        let text = message_body(b"Content-Type: text/plain\r\n\r\n<b>literal</b>").unwrap();
+        assert_eq!(text, json!({"body":"<b>literal</b>"}));
+    }
+
+    #[test]
+    fn multipart_keeps_both_alternatives() {
+        let body = message_body(b"Content-Type: multipart/alternative; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nPlain\r\n--x\r\nContent-Type: text/html\r\n\r\n<b>Rich</b>\r\n--x--\r\n").unwrap();
+        assert_eq!(body, json!({"body":"Plain","html":"<b>Rich</b>"}));
     }
 }
 

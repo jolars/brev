@@ -1,7 +1,10 @@
 package co.jolars.brev
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,6 +22,36 @@ import org.junit.Test
 class BrevTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun imageConsentIsLimitedToOneOpenMessage() {
+        val key = mutableStateOf("first")
+        val message =
+            MessageBody("Fallback", """<p>Text</p><img src="https://example.org/pixel">""")
+        ui.setContent {
+            Column {
+                MessageContent(message, key.value) { _, allow, _ ->
+                    Text(if (allow) "Allowed" else "Blocked")
+                }
+            }
+        }
+        fun waitBlocked() {
+            ui.waitUntil(5000) {
+                ui.onAllNodesWithText("Blocked").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        waitBlocked()
+        ui.onNodeWithText("Load images").performClick()
+        ui.onNodeWithText("Allowed").assertIsDisplayed()
+        ui.onNodeWithText("Plain text").performClick()
+        ui.onNodeWithText("Fallback").assertIsDisplayed()
+        ui.onNodeWithText("Show HTML").performClick()
+        ui.onNodeWithText("Allowed").assertIsDisplayed()
+        ui.runOnIdle { key.value = "second" }
+        waitBlocked()
+        ui.runOnIdle { key.value = "first" }
+        waitBlocked()
+    }
 
     @Test
     fun fullDownloadRestoresTextOfflineAndRespectsChanges() {
@@ -41,7 +74,14 @@ class BrevTest {
                             JSONObject(
                                 """{"messages":[{"uid":12,"validity":5,"date":100,"seen":true,"size":150,"subject":"Test"}],"before":0}"""
                             )
-                        "bodies" -> JSONObject().put("12", "Saved text")
+                        "bodies" ->
+                            JSONObject()
+                                .put(
+                                    "12",
+                                    JSONObject()
+                                        .put("body", "Saved text")
+                                        .put("html", "<b>Saved text</b>"),
+                                )
                         else -> error("Unexpected request")
                     }
                 },
@@ -57,7 +97,7 @@ class BrevTest {
             offline.load()
             for (folder in Folder.entries) {
                 val letter = offline.cached(account.key, folder)!!.letters.single()
-                assertEquals("Saved text", offline.read(letter))
+                assertEquals(MessageBody("Saved text", "<b>Saved text</b>"), offline.read(letter))
             }
             offline.configure(
                 FetchSettings(
