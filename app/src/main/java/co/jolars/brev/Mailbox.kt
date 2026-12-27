@@ -538,6 +538,7 @@ fun Reader(model: MailModel, letter: Letter) {
                 )
                 HorizontalDivider(Modifier.padding(vertical = 20.dp))
                 val message = model.body
+                message?.invitation?.let { InvitationCard(model, letter, it) }
                 if (message != null) MessageContent(message, letter.key)
                 else Text(if (model.busy) "Loading…" else "Message unavailable", fontSize = 17.sp)
             }

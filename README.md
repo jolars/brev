@@ -71,6 +71,23 @@ Tap the paperclip while writing a new message or reply to select one or more
 files. Tap the cross beside a file to remove it. You can also share files to
 Brev from another app. Review the draft and tap **Send** when ready.
 
+## Calendar invitations
+
+Opening a message downloads the first calendar part if its transfer size is at
+most 512 KiB. Brev displays the event in your local time and discards the
+temporary file. Background sync skips calendar files.
+
+For a one-time invitation addressed to your account, choose **Accept**,
+**Maybe**, or **Decline** and confirm the email to the organizer. Replying does
+not change your calendar.
+
+Choose **Save to calendar** to grant calendar access and select a writable
+Android calendar. Check whether your calendar already contains the event before
+adding it. Brev can update or remove events it added on this device when you
+open an update or cancellation and confirm the change. For recurring events,
+multiple events in one file, or unsupported time zones, open the attachment in a
+calendar app.
+
 ## Add an account
 
 Choose a provider on first launch. To add another, open **Mailboxes** and select

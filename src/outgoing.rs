@@ -24,6 +24,7 @@ fn message(
     body: String,
     parent: Option<String>,
     files: Vec<Upload>,
+    calendar: Option<String>,
 ) -> Result<Message> {
     if to.contains(['\n', '\r'])
         || subject.contains(['\n', '\r'])
@@ -50,6 +51,16 @@ fn message(
         builder = builder
             .in_reply_to(format!("<{id}>"))
             .references(format!("<{id}>"));
+    }
+    if let Some(reply) = calendar {
+        let mime = ContentType::parse("text/calendar; charset=utf-8; method=REPLY").unwrap();
+        return builder
+            .multipart(
+                MultiPart::alternative()
+                    .singlepart(SinglePart::plain(body))
+                    .singlepart(SinglePart::builder().header(mime).body(reply)),
+            )
+            .map_err(|_| "Could not compose the invitation response.");
     }
     if !files.is_empty() {
         let mut mixed = MultiPart::mixed().singlepart(SinglePart::plain(body));
@@ -160,8 +171,9 @@ pub(super) fn send(
     body: String,
     parent: Option<String>,
     files: Vec<Upload>,
+    calendar: Option<String>,
 ) -> Result<Value> {
-    let msg = message(&account.address, to, subject, body, parent, files)?;
+    let msg = message(&account.address, to, subject, body, parent, files, calendar)?;
     let smtp = match account.provider {
         Provider::Ku => {
             ews(account, "CreateItem", &envelope(&msg.formatted()))?;
@@ -202,6 +214,7 @@ mod tests {
             "Hälsningar".into(),
             Some("123@example.org".into()),
             vec![],
+            None,
         )
         .unwrap();
         let data = msg.formatted();
@@ -235,6 +248,7 @@ mod tests {
             "Hello".into(),
             Some("id@example.org".into()),
             files,
+            None,
         )
         .unwrap();
         let raw = message.formatted();
@@ -252,6 +266,24 @@ mod tests {
         assert!(String::from_utf8_lossy(&raw).contains("In-Reply-To: <id@example.org>"));
     }
     #[test]
+    fn calendar_reply_is_an_alternative() {
+        let message = message(
+            "a@example.org",
+            "b@example.org",
+            "Accepted",
+            "Yes".into(),
+            None,
+            vec![],
+            Some("BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n".into()),
+        )
+        .unwrap();
+        let data = message.formatted();
+        let raw = String::from_utf8_lossy(&data);
+        assert!(raw.contains("multipart/alternative"));
+        assert!(raw.contains("text/calendar; charset=utf-8; method=REPLY"));
+        assert!(raw.contains("METHOD:REPLY"));
+    }
+    #[test]
     fn reject_header_injection() {
         assert!(
             message(
@@ -260,7 +292,8 @@ mod tests {
                 "Hey\r\nBcc: other@example.org",
                 "hi".into(),
                 None,
-                vec![]
+                vec![],
+                None,
             )
             .is_err()
         );

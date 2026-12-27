@@ -15,6 +15,7 @@ data class MessageBody(
     val html: String? = null,
     val files: List<Attachment> = emptyList(),
     val inline: Map<String, String> = emptyMap(),
+    val invitation: Invitation? = null,
 ) {
     fun encode(): String {
         val bytes = ByteArrayOutputStream()

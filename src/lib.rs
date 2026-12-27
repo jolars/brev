@@ -108,6 +108,7 @@ enum Action {
         parent: Option<String>,
         #[serde(default)]
         files: Vec<outgoing::Upload>,
+        calendar: Option<String>,
     },
 }
 
@@ -134,7 +135,8 @@ fn handle(input: &str) -> Result<Value> {
             body,
             parent,
             files,
-        } => outgoing::send(&account, &to, &subject, body, parent, files),
+            calendar,
+        } => outgoing::send(&account, &to, &subject, body, parent, files, calendar),
         _ => incoming::run(&account, action),
     }
 }

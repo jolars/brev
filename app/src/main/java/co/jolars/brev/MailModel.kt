@@ -317,6 +317,37 @@ internal constructor(
         if (opened?.key != letter.key) return@work
         body = text
         if (!letter.seen) mark(letter, true)
+        val calendar =
+            text.files.firstOrNull { it.mime == "text/calendar" || it.name.endsWith(".ics", true) }
+        if (calendar != null && calendar.size <= 512 * 1024 && opened?.key == letter.key) {
+            val file = retrieve(letter, calendar)
+            try {
+                val invitation =
+                    withContext(Dispatchers.IO) {
+                        runCatching { parseInvitation(file.readText()) }.getOrNull()
+                    }
+                if (opened?.key == letter.key) body = text.copy(invitation = invitation)
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+    }
+
+    fun respond(letter: Letter, event: Invitation, choice: ResponseChoice) = work {
+        val from = accounts.first { it.key == letter.owner }.address
+        val label = choice.label
+        val title = event.title
+        val request =
+            Draft(
+                    from,
+                    event.organizer,
+                    "$label: $title",
+                    "$from responded to $title: $label.",
+                    letter.parent,
+                )
+                .request()
+        val result = client.call(letter.owner, request.put("calendar", event.reply(from, choice)))
+        notice = result.optString("warning", "Response sent")
     }
 
     private suspend fun mark(letter: Letter, seen: Boolean) {
