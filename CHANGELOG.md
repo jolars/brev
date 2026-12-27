@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/jolars/brev/compare/v0.9.0...v0.10.0) (2026-12-27)
+
+### Features
+
+- adapt HTML messages and reader layout to dark mode ([`fdcd2ed`](https://github.com/jolars/brev/commit/fdcd2ed9f21b0066c9c402ce52190ac4d5ac9de2))
+- remember trusted remote image senders per account ([`8bfa78c`](https://github.com/jolars/brev/commit/8bfa78c3dd40f9ff9136d61c0f787cd747772649))
+
+### Bug Fixes
+
+- remove the account label from combined mailbox rows ([`e3bc67a`](https://github.com/jolars/brev/commit/e3bc67acd1f2f532e5309a07424dec675c707c32))
+- finish message swipes before collapsing the row ([`ce538f4`](https://github.com/jolars/brev/commit/ce538f474c12a353be5f47a2fc1712f856cc0eab))
+
 ## [0.9.0](https://github.com/jolars/brev/compare/v0.8.0...v0.9.0) (2026-12-27)
 
 ### Features
