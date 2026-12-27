@@ -239,8 +239,8 @@ internal class MailClient(
 
     // The UI hides the row synchronously. Persist before starting IMAP, independently
     // of the account request lock so rapid swipes survive slow connections.
-    fun move(letters: List<Letter>, action: SwipeAction) {
-        val group = MoveGroup(letters, action)
+    fun move(letters: List<Letter>, destination: Folder) {
+        val group = MoveGroup(letters, destination)
         if (group.keys.any { it in moving }) return
         undoable?.let(::commit)
         group.batches.values.forEach { batch -> batch.moves.forEach { moving[it.key] = it } }

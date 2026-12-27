@@ -115,6 +115,12 @@ enum Action {
     Seen {
         id: MessageId,
         seen: bool,
+        #[serde(default)]
+        additional: Vec<u32>,
+    },
+    Move {
+        id: MessageId,
+        destination: Folder,
     },
     Archive {
         id: MessageId,
@@ -250,6 +256,26 @@ mod tests {
             }
         ));
     }
+
+    #[test]
+    fn selection_actions_preserve_folder_and_uids() {
+        let id = json!({"folder":"Inbox","uid":12,"validity":8});
+        let action = serde_json::from_value::<Action>(json!({
+            "op":"move", "id":id, "destination":"imap:Work/Notes &- Tasks"
+        }))
+        .unwrap();
+        assert!(
+            matches!(action, Action::Move { destination: Folder::Custom(name), .. } if name == "Work/Notes &- Tasks")
+        );
+        let action = serde_json::from_value::<Action>(json!({
+            "op":"seen", "id":id, "additional":[13, 14], "seen":false
+        }))
+        .unwrap();
+        assert!(
+            matches!(action, Action::Seen { id: MessageId { uid:12, .. }, seen:false, additional } if additional == [13, 14])
+        );
+    }
+
     #[test]
     fn reject_invalid_input_before_login() {
         assert!(handle(r#"{"op":"list","account":{"provider":"ku","address":"a","login":"b","secret":"\n"},"folder":"Inbox"}"#).is_err());

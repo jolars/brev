@@ -216,11 +216,7 @@ fn select(
 }
 
 fn can_move(source: &Folder, destination: &Folder) -> bool {
-    match destination {
-        Folder::Archive => matches!(source, Folder::Inbox | Folder::Trash),
-        Folder::Trash => *source != Folder::Trash,
-        _ => false,
-    }
+    source != destination
 }
 
 fn move_message(
@@ -239,7 +235,8 @@ fn move_message(
             error,
             match destination {
                 Folder::Trash => "Could not move the message to Trash.",
-                _ => "Archive is unavailable on this server.",
+                Folder::Archive => "Archive is unavailable on this server.",
+                _ => "Could not move the message to that folder.",
             },
         )
     })?;
@@ -379,8 +376,17 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
             select(&mut session, account.provider, &id, false)?;
             crate::parts::download(&mut session, id.uid, &section, &destination)
         }
-        Action::Seen { id, seen } => {
-            let uid = select(&mut session, account.provider, &id, true)?;
+        Action::Move { id, destination } => {
+            move_message(&mut session, account.provider, &id, destination)
+        }
+        Action::Seen {
+            id,
+            seen,
+            mut additional,
+        } => {
+            additional.push(id.uid);
+            let uid = uid_set(&additional, 256)?;
+            select(&mut session, account.provider, &id, true)?;
             let flags = if seen {
                 r"+FLAGS.SILENT (\Seen)"
             } else {
@@ -444,9 +450,12 @@ mod tests {
         for (source, archive, trash) in [
             (Inbox, true, true),
             (Archive, false, true),
-            (Sent, false, true),
+            (Sent, true, true),
+            (Custom("Work".into()), true, true),
             (Trash, true, false),
         ] {
+            assert!(!can_move(&source, &source));
+            assert!(can_move(&source, &Custom("Personal".into())));
             assert_eq!(can_move(&source, &Archive), archive);
             assert_eq!(can_move(&source, &Trash), trash);
         }

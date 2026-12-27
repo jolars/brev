@@ -100,11 +100,11 @@ class ConversationsTest {
         val reply = letter(4, "reply", "sent")
         val other = first.copy(owner = "work@example.org")
         val selected = conversations(listOf(first, reply, other), listOf(sent))
-        val group = MoveGroup(selected.flatMap { it.members }, SwipeAction.Delete)
+        val group = MoveGroup(selected.flatMap { it.members }, Folder.Trash)
         assertEquals(setOf(first.key, reply.key, other.key), group.keys)
         assertEquals(setOf(first.key, reply.key), group.batches.getValue(first.owner).keys)
         assertEquals(setOf(other.key), group.batches.getValue(other.owner).keys)
-        assertEquals(SwipeAction.Delete, group.action)
+        assertEquals(Folder.Trash, group.destination)
     }
 
     @Test
@@ -118,7 +118,7 @@ class ConversationsTest {
 
     @Test
     fun batchCannotCrossAccounts() {
-        val move = Move("home", Folder.Inbox, 1, 1, SwipeAction.Archive)
+        val move = Move("home", Folder.Inbox, 1, 1, Folder.Archive)
         assertThrows(IllegalArgumentException::class.java) {
             MoveBatch(listOf(move, move.copy(owner = "work")))
         }

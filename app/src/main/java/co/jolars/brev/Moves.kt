@@ -8,21 +8,24 @@ internal data class Move(
     val folder: Folder,
     val validity: Long,
     val uid: Long,
-    val action: SwipeAction,
+    val destination: Folder,
 ) {
     init {
-        require(action.availableIn(folder))
+        require(destination != folder)
     }
 
     val key
         get() = "$owner/$folder/$validity/$uid"
 
-    val destination
-        get() = if (action == SwipeAction.Delete) Folder.Trash else Folder.Archive
-
     fun request() =
         JSONObject()
-            .put("op", action.name.lowercase())
+            .apply {
+                when (destination) {
+                    Folder.Archive -> put("op", "archive")
+                    Folder.Trash -> put("op", "delete")
+                    else -> put("op", "move").put("destination", destination.name)
+                }
+            }
             .put(
                 "id",
                 JSONObject().put("folder", folder.name).put("validity", validity).put("uid", uid),
@@ -31,14 +34,19 @@ internal data class Move(
     companion object {
         fun parse(owner: String, request: JSONObject): Move {
             val id = request.getJSONObject("id")
-            val action =
-                SwipeAction.entries.single { it.name.equals(request.getString("op"), true) }
+            val destination =
+                when (request.getString("op")) {
+                    "archive" -> Folder.Archive
+                    "delete" -> Folder.Trash
+                    "move" -> Folder.valueOf(request.getString("destination"))
+                    else -> error("Invalid move")
+                }
             return Move(
                 owner,
                 Folder.valueOf(id.getString("folder")),
                 id.getLong("validity"),
                 id.getLong("uid"),
-                action,
+                destination,
             )
         }
     }
@@ -48,21 +56,24 @@ internal data class MoveResult(val move: Move, val error: String? = null)
 
 internal class MoveBatch(val moves: List<Move>) {
     val owner = moves.first().owner
-    val action = moves.first().action
+    val destination = moves.first().destination
     val keys = moves.mapTo(hashSetOf()) { it.key }
 
     init {
-        require(keys.size == moves.size && moves.all { it.owner == owner && it.action == action })
+        require(
+            keys.size == moves.size &&
+                moves.all { it.owner == owner && it.destination == destination }
+        )
     }
 }
 
 // One undo window spans the selection. Each account still has its own durable queue.
-internal class MoveGroup(letters: List<Letter>, val action: SwipeAction) {
+internal class MoveGroup(letters: List<Letter>, val destination: Folder) {
     val batches =
         letters
             .groupBy { it.owner }
             .mapValues { (owner, messages) ->
-                MoveBatch(messages.map { Move(owner, it.folder, it.validity, it.uid, action) })
+                MoveBatch(messages.map { Move(owner, it.folder, it.validity, it.uid, destination) })
             }
     val keys = batches.values.flatMapTo(hashSetOf()) { it.keys }
 
@@ -70,3 +81,6 @@ internal class MoveGroup(letters: List<Letter>, val action: SwipeAction) {
         require(letters.isNotEmpty())
     }
 }
+
+internal fun sharedFolders(folders: Collection<List<Folder>>): List<Folder> =
+    folders.firstOrNull().orEmpty().filter { folder -> folders.all { folder in it } }

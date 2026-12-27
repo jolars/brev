@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal class MailNotice(val text: String, val undo: (() -> Unit)? = null)
@@ -529,7 +530,7 @@ internal constructor(
                 prepared.copy(message = updated ?: text.copy(calendarChecked = true))
             if (updated != null) client.cacheBody(letter, updated)
         }
-        if (!letter.seen) mark(letter, true)
+        if (!letter.seen) mark(listOf(letter), true)
     }
 
     fun respond(letter: Letter, event: Invitation, choice: ResponseChoice) = work {
@@ -550,21 +551,61 @@ internal constructor(
         showNotice(result.optString("warning", "Response sent"))
     }
 
-    private suspend fun mark(letter: Letter, seen: Boolean) {
-        client.call(letter.owner, letter.request("seen").put("seen", seen))
-        rows = rows.map { if (it.key == letter.key) it.copy(seen = seen) else it }
-        hits = hits?.map { if (it.key == letter.key) it.copy(seen = seen) else it }
-        related = related.map { if (it.key == letter.key) it.copy(seen = seen) else it }
-        reader?.let { session ->
-            session.messages =
-                session.messages.map { if (it.key == letter.key) it.copy(seen = seen) else it }
-        }
+    private suspend fun mark(batch: List<Letter>, seen: Boolean) {
+        val first = batch.first()
+        val request = first.request("seen").put("seen", seen)
+        if (batch.size > 1) request.put("additional", JSONArray(batch.drop(1).map { it.uid }))
+        client.call(first.owner, request)
+        val keys = batch.mapTo(hashSetOf()) { it.key }
+        fun List<Letter>.updated() = map { if (it.key in keys) it.copy(seen = seen) else it }
+        rows = rows.updated()
+        hits = hits?.updated()
+        related = related.updated()
+        reader?.let { it.messages = it.messages.updated() }
     }
 
-    fun toggle(letter: Letter) = work {
-        mark(letter, !letter.seen)
-        showNotice(if (letter.seen) "Marked unread" else "Marked read") {
-            work { mark(letter, letter.seen) }
+    fun toggle(letter: Letter) = markSelected(listOf(letter), !letter.seen)
+
+    fun markSelected(letters: List<Letter>, seen: Boolean) = work {
+        val batches =
+            letters
+                .filter { it.seen != seen }
+                .groupBy { Triple(it.owner, it.folder, it.validity) }
+                .values
+                .flatMap { it.chunked(256) }
+        markBatches(batches, seen, allowUndo = true)
+    }
+
+    private suspend fun markBatches(
+        batches: List<List<Letter>>,
+        seen: Boolean,
+        allowUndo: Boolean,
+    ) {
+        val changed = mutableListOf<List<Letter>>()
+        var failure: Exception? = null
+        for (batch in batches) {
+            try {
+                mark(batch, seen)
+                changed.add(batch)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            }
+        }
+        if (changed.isEmpty()) {
+            failure?.let { throw it }
+            return
+        }
+        if (!allowUndo) {
+            if (failure != null) showNotice("Some read statuses could not be restored")
+            return
+        }
+        val label =
+            if (failure != null) "Some messages could not be updated"
+            else if (seen) "Marked read" else "Marked unread"
+        showNotice(label) {
+            work { markBatches(changed, !seen, allowUndo = false) }
         }
     }
 
@@ -574,12 +615,16 @@ internal constructor(
     internal fun undo(move: MoveGroup) = client.undo(move)
 
     internal fun move(letters: List<Letter>, action: SwipeAction) {
+        if (letters.any { !action.availableIn(it.folder) }) return
+        move(letters, if (action == SwipeAction.Delete) Folder.Trash else Folder.Archive)
+    }
+
+    internal fun move(letters: List<Letter>, destination: Folder) {
         if (
-            letters.isEmpty() ||
-                letters.any { !action.availableIn(it.folder) || it.key in client.moving }
+            letters.isEmpty() || letters.any { it.folder == destination || it.key in client.moving }
         )
             return
-        client.move(letters, action)
+        client.move(letters, destination)
         if (reader != null) closeReader()
         notice = null
     }

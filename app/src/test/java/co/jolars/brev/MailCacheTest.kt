@@ -41,6 +41,50 @@ class MailCacheTest {
             )
 
     @Test
+    fun customMovesSurviveRestartAndOnlyRemoveConfirmedMail() {
+        val store = cache()
+        val destination = Folder.valueOf("imap:Projects/A &- B")
+        val move = Move("a", Folder.Inbox, 2, 1, destination)
+        store.put("a", Folder.Inbox, page(1..2))
+        store.saveMoves("a", listOf(move))
+        val queued = cache().moves("a").single()
+        assertEquals(move, queued)
+        assertEquals("move", queued.request().getString("op"))
+        assertEquals(destination.name, queued.request().getString("destination"))
+        store.change("a", queued.request())
+        assertEquals(listOf(2L), store.local("a", Folder.Inbox)!!.letters.map { it.uid })
+        assertThrows(IllegalArgumentException::class.java) { move.copy(destination = Folder.Inbox) }
+        assertEquals(
+            listOf(destination),
+            sharedFolders(
+                listOf(listOf(destination, Folder.valueOf("imap:Private")), listOf(destination))
+            ),
+        )
+    }
+
+    @Test
+    fun batchReadChangesOnlySelectedUidsAcrossCacheBlocks() {
+        val store = cache()
+        store.put("a", Folder.Inbox, page(1..601))
+        val first =
+            store.local("a", Folder.Inbox, search = "Letter")!!.letters.first { it.uid == 1L }
+        val update =
+            first.request("seen").put("seen", true).put("additional", JSONArray(listOf(601, 3)))
+        store.change("a", update)
+        assertEquals(
+            setOf(1L, 3L, 601L),
+            cache()
+                .local("a", Folder.Inbox, search = "Letter")!!
+                .letters
+                .filter { it.seen }
+                .map { it.uid }
+                .toSet(),
+        )
+        store.change("a", update.put("seen", false))
+        assertTrue(cache().local("a", Folder.Inbox, search = "Letter")!!.letters.none { it.seen })
+    }
+
+    @Test
     fun customFoldersKeepServerNamesAndSeparateLocalPages() {
         val store = cache()
         val path = "Projects/Trips &- &AMU-land"
@@ -65,8 +109,8 @@ class MailCacheTest {
     fun queuedMovesSurviveRestartAndKeepOriginalUntilConfirmed() {
         val cache = cache()
         cache.put("a", Folder.Inbox, page(1..2))
-        val first = Move("a", Folder.Inbox, 2, 1, SwipeAction.Delete)
-        val second = Move("a", Folder.Inbox, 2, 2, SwipeAction.Archive)
+        val first = Move("a", Folder.Inbox, 2, 1, Folder.Trash)
+        val second = Move("a", Folder.Inbox, 2, 2, Folder.Archive)
         cache.saveMoves("a", listOf(first, second))
         val reopened = cache()
         assertEquals(listOf(first, second), reopened.moves("a"))

@@ -115,25 +115,7 @@ private fun MailboxList(model: MailModel, select: (String?, Folder) -> Unit) {
 
 @Composable
 private fun AccountFolders(model: MailModel, owner: String, select: (Folder) -> Unit) {
-    var extra by remember(owner) { mutableStateOf(emptyList<Folder>()) }
-    var failed by remember(owner) { mutableStateOf(false) }
-    var loading by remember(owner) { mutableStateOf(true) }
-    var attempt by remember(owner) { mutableIntStateOf(0) }
-    LaunchedEffect(owner, attempt) {
-        loading = true
-        failed = false
-        try {
-            extra = model.cachedFolders(owner)
-            extra = model.refreshFolders(owner)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-        } finally {
-            loading = false
-        }
-    }
-    (Folder.entries + extra).forEach { folder ->
+    FolderChoices(model, setOf(owner)) { folder ->
         NavigationDrawerItem(
             modifier = Modifier.padding(start = 12.dp).heightIn(min = 48.dp),
             label = { Text(folder.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -141,6 +123,50 @@ private fun AccountFolders(model: MailModel, owner: String, select: (Folder) -> 
             onClick = { select(folder) },
         )
     }
+}
+
+@Composable
+internal fun FolderChoices(
+    model: MailModel,
+    owners: Set<String>,
+    item: @Composable (Folder) -> Unit,
+) {
+    var extra by remember(owners) { mutableStateOf(emptyList<Folder>()) }
+    var failed by remember(owners) { mutableStateOf(false) }
+    var loading by remember(owners) { mutableStateOf(true) }
+    var attempt by remember(owners) { mutableIntStateOf(0) }
+    LaunchedEffect(owners, attempt) {
+        loading = true
+        failed = false
+        try {
+            val folders =
+                owners
+                    .associateWith {
+                        try {
+                            model.cachedFolders(it)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                    .toMutableMap()
+            extra = sharedFolders(folders.values)
+            for (owner in owners) {
+                try {
+                    folders[owner] = model.refreshFolders(owner)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failed = true
+                }
+            }
+            extra = sharedFolders(folders.values)
+        } finally {
+            loading = false
+        }
+    }
+    (Folder.entries + extra).forEach { item(it) }
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
     if (failed) TextButton({ attempt++ }) { Text("Retry loading folders") }
 }

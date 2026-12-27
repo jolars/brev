@@ -87,9 +87,43 @@ private fun SenderIcon(
 
 @Composable
 private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, clear: () -> Unit) {
-    fun move(action: SwipeAction) {
-        model.move(selected.flatMap { it.members }, action)
+    val letters = selected.flatMap { it.members }
+    var menuOpen by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    fun mark(seen: Boolean) {
+        model.markSelected(letters, seen)
         clear()
+    }
+    fun move(action: SwipeAction) {
+        model.move(letters, action)
+        clear()
+    }
+    if (moving) {
+        val owners = letters.mapTo(mutableSetOf()) { it.owner }
+        AlertDialog(
+            onDismissRequest = { moving = false },
+            title = { Text("Move to folder") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (owners.size > 1)
+                        Text("Only folders shared by all selected accounts are shown.")
+                    FolderChoices(model, owners) { folder ->
+                        if (folder != model.folder)
+                            Text(
+                                folder.label,
+                                Modifier.fillMaxWidth()
+                                    .clickable(enabled = !model.busy) {
+                                        model.move(letters, folder)
+                                        clear()
+                                    }
+                                    .padding(vertical = 14.dp),
+                            )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton({ moving = false }) { Text("Cancel") } },
+        )
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 60.dp),
@@ -100,6 +134,8 @@ private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, cle
             "${selected.size} selected",
             Modifier.weight(1f).padding(start = 8.dp),
             style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (SwipeAction.Archive.availableIn(model.folder)) {
             IconButton({ move(SwipeAction.Archive) }, enabled = !model.busy) {
@@ -108,6 +144,22 @@ private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, cle
         }
         if (SwipeAction.Delete.availableIn(model.folder)) {
             Tool(Icons.Default.Delete, "Delete selected", !model.busy) { move(SwipeAction.Delete) }
+        }
+        Box {
+            Tool(Icons.Default.MoreVert, "More selection actions", !model.busy) { menuOpen = true }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (letters.any { !it.seen })
+                    DropdownMenuItem(text = { Text("Mark read") }, onClick = { mark(true) })
+                if (letters.any { it.seen })
+                    DropdownMenuItem(text = { Text("Mark unread") }, onClick = { mark(false) })
+                DropdownMenuItem(
+                    text = { Text("Move to folder") },
+                    onClick = {
+                        menuOpen = false
+                        moving = true
+                    },
+                )
+            }
         }
     }
 }

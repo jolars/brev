@@ -341,8 +341,8 @@ class BrevTest {
         store.save(listOf(Account(Provider.Fastmail, owner, owner, "fake")))
         val moves =
             listOf(
-                Move(owner, Folder.Inbox, 2, 7, SwipeAction.Archive),
-                Move(owner, Folder.Inbox, 2, 8, SwipeAction.Delete),
+                Move(owner, Folder.Inbox, 2, 7, Folder.Archive),
+                Move(owner, Folder.Inbox, 2, 8, Folder.Trash),
             )
         store.cache.saveMoves(owner, moves)
         val attempts = CopyOnWriteArrayList<Move>()
@@ -366,6 +366,76 @@ class BrevTest {
         }
         assertEquals(listOf(moves.first()) + moves, attempts)
         assertTrue(store.cache.moves(owner).isEmpty())
+        store.save(emptyList())
+    }
+
+    @Test
+    fun selectionMenuRestoresMixedReadFlagsAndMovesToCustomFolder() {
+        val store = AccountStore(app, "selection-menu-test")
+        val account = Account(Provider.Fastmail, "ada@example.org", "Ada", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        val flags = CopyOnWriteArrayList<Pair<Long, Boolean>>()
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                when (request.getString("op")) {
+                    "list" ->
+                        JSONObject(
+                            """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"First","seen":true},{"uid":2,"validity":2,"subject":"Second","seen":false}]}"""
+                        )
+                    "folders" -> JSONObject("""{"folders":["Projects/Brev"]}""")
+                    "seen" -> {
+                        flags.add(
+                            request.getJSONObject("id").getLong("uid") to request.getBoolean("seen")
+                        )
+                        JSONObject()
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        fun openMenu() {
+            ui.onNodeWithContentDescription("Select First").performClick()
+            ui.onNodeWithText("Second").performClick()
+            ui.onNodeWithText("Mark read").assertDoesNotExist()
+            val toolbar =
+                listOf(
+                        ui.onNodeWithContentDescription("Clear selection"),
+                        ui.onNodeWithText("2 selected"),
+                        ui.onNodeWithContentDescription("Archive selected"),
+                        ui.onNodeWithContentDescription("Delete selected"),
+                        ui.onNodeWithContentDescription("More selection actions"),
+                    )
+                    .map { it.fetchSemanticsNode().boundsInRoot }
+            assertTrue(toolbar.zipWithNext().all { (left, right) -> left.right <= right.left })
+            ui.onNodeWithContentDescription("More selection actions").performClick()
+        }
+        for ((uid, seen) in listOf(2L to true, 1L to false)) {
+            openMenu()
+            ui.onNodeWithText(if (seen) "Mark read" else "Mark unread").performClick()
+            ui.waitUntil(5000) { !model.busy && model.notice != null }
+            ui.onNodeWithText("Undo").performClick()
+            ui.waitUntil(5000) { !model.busy }
+            assertEquals(listOf(uid to seen, uid to !seen), flags.toList())
+            flags.clear()
+        }
+        openMenu()
+        ui.onNodeWithText("Move to folder").performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("Projects/Brev").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Projects/Brev").performScrollTo().performClick()
+        ui.onNodeWithText("Moved to Projects/Brev").assertIsDisplayed()
+        ui.waitUntil(3000) { store.cache.moves(account.key).size == 2 }
+        assertTrue(
+            store.cache.moves(account.key).all { it.destination.name == "imap:Projects/Brev" }
+        )
+        ui.onNodeWithText("Undo").performClick()
+        ui.waitUntil(3000) { store.cache.moves(account.key).isEmpty() }
+        ui.onNodeWithText("First").assertIsDisplayed()
+        ui.onNodeWithText("Second").assertIsDisplayed()
         store.save(emptyList())
     }
 

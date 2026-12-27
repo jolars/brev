@@ -290,19 +290,31 @@ internal class MailCache(
         val dir = current(key, folder) ?: return
         if (dir.name != id.getLong("validity").toString()) return
         val uid = id.getLong("uid")
-        val file = block(dir, uid)
-        val rows = rows(file).toMutableList()
-        val row = rows.find { it.getLong("uid") == uid } ?: return
         when (request.getString("op")) {
-            "seen" -> row.put("seen", request.getBoolean("seen"))
+            "seen" -> {
+                val uids = mutableSetOf(uid)
+                request.optJSONArray("additional")?.let { others ->
+                    for (i in 0 until others.length()) uids.add(others.getLong(i))
+                }
+                for (file in uids.map { block(dir, it) }.distinct()) {
+                    val rows = rows(file)
+                    val matches = rows.filter { it.getLong("uid") in uids }
+                    if (matches.isEmpty()) continue
+                    matches.forEach { it.put("seen", request.getBoolean("seen")) }
+                    write(file, rows)
+                }
+            }
             "archive",
-            "delete" -> {
+            "delete",
+            "move" -> {
+                val file = block(dir, uid)
+                val rows = rows(file).toMutableList()
+                val row = rows.find { it.getLong("uid") == uid } ?: return
                 rows.remove(row)
                 bodyFile(dir, uid, row.optLong("date")).delete()
+                write(file, rows)
             }
-            else -> return
         }
-        write(file, rows)
     }
 
     fun prune(key: String, retention: Retention) {

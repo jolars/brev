@@ -311,7 +311,8 @@ private fun MailSnackbar(model: MailModel) {
         if (move != null)
             remember(move) {
                 MailNotice(
-                    if (move.action == SwipeAction.Archive) "Archived" else "Moved to Trash"
+                    if (move.destination == Folder.Archive) "Archived"
+                    else "Moved to ${move.destination.label}"
                 ) {
                     model.undo(move)
                 }
