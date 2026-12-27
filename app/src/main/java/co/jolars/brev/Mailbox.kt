@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -532,7 +533,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
                                 }
                             }
                         }
-                        HorizontalDivider(Modifier.padding(start = 20.dp))
+                        HorizontalDivider(Modifier.testTag("message-divider"))
                     }
                     if (model.more && !search)
                         item {

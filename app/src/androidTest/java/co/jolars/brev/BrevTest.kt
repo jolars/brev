@@ -57,6 +57,11 @@ class BrevTest {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
         waitFor("two@example.org Inbox")
+        val row = ui.onNodeWithText("two@example.org Inbox").fetchSemanticsNode().boundsInRoot
+        val divider =
+            ui.onAllNodesWithTag("message-divider").onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals(row.left, divider.left, 0f)
+        assertEquals(row.right, divider.right, 0f)
         ui.onNodeWithText("two@example.org").assertDoesNotExist()
         ui.onNodeWithContentDescription("Mailboxes").performClick()
         ui.onNodeWithText("two@example.org").performClick()
