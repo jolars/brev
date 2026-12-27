@@ -7,6 +7,34 @@ import org.junit.Test
 
 class MailTest {
     @Test
+    fun recipientSuggestionsMergeAddressBooksAndRecentCorrespondents() {
+        val owner = "me@example.org"
+        val ada = Recipient("Ada Jones", "ada@example.org")
+        val second = Recipient("Ada Jones", "work@example.org")
+        val recent =
+            listOf(
+                Recipient("Ada", "ADA@example.org"),
+                Recipient("Me", owner),
+                Recipient("Invalid", "bad address@example.org"),
+                Recipient("Blank", ""),
+            )
+        assertEquals(listOf(ada, second), suggestions(" ada ", owner, listOf(ada, second), recent))
+        assertEquals(listOf(second), suggestions("WORK@", owner, listOf(ada, second), recent))
+        assertEquals(listOf(recent.first()), suggestions("", owner, emptyList(), recent))
+        assertTrue(suggestions("ada@example.org", owner, listOf(ada), recent).isEmpty())
+    }
+
+    @Test
+    fun recipientSuggestionsPreferPrefixesThenRecencyAndLimitResults() {
+        val recent = (1..8).map { Recipient("Sam $it", "sam$it@example.org") }
+        val other = Recipient("Another Sam", "another@example.org")
+        assertEquals(
+            recent.take(5),
+            suggestions("sam", "me@example.org", emptyList(), listOf(other) + recent),
+        )
+    }
+
+    @Test
     fun fetchSchedulesGroupAccountsAndRespectExplicitManualOverrides() {
         val keys = listOf("home", "work", "school", "other")
         val off = FetchSettings.parse(JSONObject())

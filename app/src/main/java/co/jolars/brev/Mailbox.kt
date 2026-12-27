@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -663,8 +662,9 @@ fun Composer(model: MailModel, draft: Draft) {
                     },
                 )
             }
-            field("To", recipient, KeyboardOptions(keyboardType = KeyboardType.Email)) {
+            RecipientField(model, owner, recipient) {
                 recipient = it
+                update()
             }
             field("Subject", subject, KeyboardOptions.Default) { subject = it }
             field("", body, KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) {

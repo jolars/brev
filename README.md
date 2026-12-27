@@ -19,6 +19,16 @@ archive messages from Inbox and Trash. To change either gesture or turn it off,
 open **Settings** and select **Swipe gestures**. Your choices apply to all
 accounts.
 
+## Choose a recipient
+
+Tap **To** to see recent correspondents from the sending account. Select
+**Enable contact suggestions** to search your Android address book as you type a
+name or email address. This includes Google and DAVx⁵ contacts synced to the
+phone. Brev reads suggestions locally and does not copy your address book.
+
+You can also tap the address book icon to pick one email address without
+granting Brev access to all your contacts, or type the address yourself.
+
 ## Automatic fetching
 
 Open **Settings** and select **Automatic fetching**. Choose a default interval

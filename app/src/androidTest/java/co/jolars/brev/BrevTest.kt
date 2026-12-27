@@ -316,6 +316,34 @@ class BrevTest {
     }
 
     @Test
+    fun recentRecipientCanBeSelectedWithoutOpeningContacts() {
+        val store = AccountStore(app, "recipient-test")
+        val account = Account(Provider.Fastmail, "me@example.org", "me", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                check(request.getString("op") == "list")
+                JSONObject(
+                    """{"before":0,"messages":[{"uid":1,"validity":2,"name":"Ada","address":"ada@example.org","seen":true}]}"""
+                )
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Ada").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Compose").performClick()
+        ui.onNodeWithContentDescription("Choose email address").assertIsDisplayed()
+        ui.onNodeWithText("To").performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("ada@example.org").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("ada@example.org").performClick()
+        ui.runOnIdle { assertEquals("ada@example.org", model.draft?.to) }
+        store.cache.remove(account.key)
+        store.save(emptyList())
+    }
+
+    @Test
     fun nativeRequestCrossesJniWithoutNetwork() {
         val account = Account(Provider.Ku, "test@example.org", "test", "")
         val failure =

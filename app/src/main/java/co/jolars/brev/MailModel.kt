@@ -64,6 +64,12 @@ internal constructor(
 
     fun setFetchSettings(value: FetchSettings) = work { client.configure(value) }
 
+    internal suspend fun recentRecipients(owner: String) =
+        listOf(Folder.Sent, Folder.Inbox, Folder.Archive)
+            .flatMap { client.cached(owner, it)?.letters.orEmpty() }
+            .sortedByDescending { it.time }
+            .map { Recipient(it.name, it.address) }
+
     var selected by mutableStateOf<String?>(null)
         private set
 
