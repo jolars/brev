@@ -1,0 +1,245 @@
+package co.jolars.brev
+
+import java.io.File
+import java.security.MessageDigest
+import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Retention(val days: Int, val label: String) {
+    OnDemand(0, "On demand"),
+    Month(30, "30 days"),
+    Quarter(90, "90 days"),
+    Year(365, "One year"),
+    All(-1, "All mail");
+
+    fun includes(seconds: Long, now: Long = System.currentTimeMillis() / 1000) =
+        this == All || (days > 0 && seconds > 0 && seconds >= now - days * 86400L)
+}
+
+internal data class BodyTarget(val uid: Long, val date: Long, val size: Long)
+
+internal fun batches(targets: List<BodyTarget>): List<List<BodyTarget>> {
+    val result = mutableListOf<List<BodyTarget>>()
+    var batch = mutableListOf<BodyTarget>()
+    var bytes = 0L
+    for (item in targets) {
+        if (item.size !in 1..8388608L) continue
+        if (batch.size == 16 || bytes + item.size > 8388608L) {
+            result.add(batch)
+            batch = mutableListOf()
+            bytes = 0
+        }
+        batch.add(item)
+        bytes += item.size
+    }
+    if (batch.isNotEmpty()) result.add(batch)
+    return result
+}
+
+// Each encrypted block covers a stable range of 256 UIDs. New arrivals don't shift older pages.
+internal class MailCache(
+    private val root: File,
+    private val read: (File) -> String?,
+    private val save: (File, String) -> Unit,
+) {
+    private fun account(key: String) =
+        File(
+            root,
+            MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") {
+                "%02x".format(it)
+            },
+        )
+
+    private fun folder(key: String, folder: Folder) = File(account(key), folder.name)
+
+    private fun current(key: String, folder: Folder) =
+        folder(key, folder).listFiles()?.singleOrNull { it.isDirectory }
+
+    private fun directory(key: String, folder: Folder, validity: Long): File {
+        val parent = folder(key, folder)
+        val dir = File(parent, validity.toString())
+        if (!dir.exists()) {
+            check(parent.deleteRecursively() || !parent.exists())
+            check(dir.mkdirs())
+        }
+        return dir
+    }
+
+    fun remove(key: String) {
+        account(key).deleteRecursively()
+    }
+
+    private fun blocks(dir: File) =
+        dir.listFiles()
+            .orEmpty()
+            .filter { it.name.endsWith(".headers") }
+            .sortedByDescending { it.nameWithoutExtension.toLong() }
+
+    private fun block(dir: File, uid: Long) = File(dir, "${uid / 256}.headers")
+
+    private fun rows(file: File): List<JSONObject> =
+        try {
+            JSONArray(read(file) ?: "[]").objects()
+        } catch (_: Exception) {
+            // Leave unreadable blocks eligible for download on the next inventory.
+            emptyList()
+        }
+
+    private fun write(file: File, rows: List<JSONObject>) {
+        if (rows.isEmpty()) file.delete()
+        else
+            save(
+                file,
+                JSONArray(rows.sortedByDescending { it.getLong("uid") }).toString(),
+            )
+    }
+
+    fun put(key: String, folder: Folder, data: JSONObject, newest: Boolean = false) {
+        val items = data.getJSONArray("messages").objects()
+        if (newest && data.getInt("before") == 0) {
+            val validity =
+                items.firstOrNull()?.getLong("validity") ?: current(key, folder)?.name?.toLong()
+            if (validity != null) reconcile(key, folder, validity, items.map { it.getLong("uid") })
+        }
+        if (items.isEmpty()) return
+        val dir = directory(key, folder, items.first().getLong("validity"))
+        items
+            .groupBy { block(dir, it.getLong("uid")) }
+            .forEach { (file, added) ->
+                write(file, (added + rows(file)).distinctBy { it.getLong("uid") })
+            }
+    }
+
+    fun local(key: String, folder: Folder, offset: Int = 0, search: String = ""): Page? {
+        val dir = current(key, folder) ?: return null
+        val files = blocks(dir)
+        val letters = mutableListOf<Letter>()
+        for (index in offset until files.size) {
+            val data = JSONObject().put("messages", JSONArray(rows(files[index]))).put("before", 0)
+            letters +=
+                Page.parse(key, folder, data).letters.filter {
+                    search.isBlank() || it.matches(search)
+                }
+            // Negative cursors refer to local blocks, positive ones to IMAP sequence numbers.
+            if (search.isBlank() && letters.size >= 40 && index + 1 < files.size)
+                return Page(letters, -(index + 1))
+        }
+        return Page(letters, 0)
+    }
+
+    fun reconcile(key: String, folder: Folder, validity: Long, ids: List<Long>): List<Long> {
+        val dir = directory(key, folder, validity)
+        val missing = ids.associateByTo(HashMap()) { abs(it) }
+        for (file in blocks(dir)) {
+            var changed = false
+            val kept =
+                rows(file).filter { row ->
+                    val uid = row.getLong("uid")
+                    val signed = missing.remove(uid)
+                    if (signed == null) {
+                        bodyFile(dir, uid, row.optLong("date")).delete()
+                        changed = true
+                    } else if (row.getBoolean("seen") != (signed < 0)) {
+                        row.put("seen", signed < 0)
+                        changed = true
+                    }
+                    signed != null
+                }
+            if (changed) write(file, kept)
+        }
+        return missing.keys.sortedDescending()
+    }
+
+    private fun bodyFile(dir: File, uid: Long, date: Long) =
+        File(dir, "text/${uid / 256}/$uid.$date")
+
+    fun body(letter: Letter, retention: Retention, value: String? = null): String? {
+        val dir = current(letter.owner, letter.folder) ?: return null
+        if (dir.name != letter.validity.toString() || !retention.includes(letter.time / 1000))
+            return null
+        val file = bodyFile(dir, letter.uid, letter.time / 1000)
+        if (value != null) {
+            save(file, value)
+            return value
+        }
+        return read(file)
+    }
+
+    fun change(key: String, request: JSONObject) {
+        val id = request.optJSONObject("id") ?: return
+        val folder = Folder.valueOf(id.getString("folder"))
+        val dir = current(key, folder) ?: return
+        if (dir.name != id.getLong("validity").toString()) return
+        val uid = id.getLong("uid")
+        val file = block(dir, uid)
+        val rows = rows(file).toMutableList()
+        val row = rows.find { it.getLong("uid") == uid } ?: return
+        when (request.getString("op")) {
+            "seen" -> row.put("seen", request.getBoolean("seen"))
+            "archive",
+            "delete" -> {
+                rows.remove(row)
+                bodyFile(dir, uid, row.optLong("date")).delete()
+            }
+            else -> return
+        }
+        write(file, rows)
+    }
+
+    fun prune(key: String, retention: Retention) {
+        if (retention == Retention.All) return
+        for (folder in Folder.entries) {
+            val dir = current(key, folder) ?: continue
+            File(dir, "text")
+                .walk()
+                .filter { it.isFile }
+                .forEach { file ->
+                    if (!retention.includes(file.extension.toLongOrNull() ?: 0L)) file.delete()
+                }
+        }
+    }
+
+    fun pending(key: String, folder: Folder, retention: Retention): Pair<Long, List<BodyTarget>>? {
+        val dir = current(key, folder) ?: return null
+        if (retention == Retention.OnDemand) return null
+        val targets =
+            blocks(dir).flatMap { file ->
+                rows(file).mapNotNull { row ->
+                    val date = row.optLong("date")
+                    val uid = row.getLong("uid")
+                    if (!retention.includes(date) || bodyFile(dir, uid, date).exists()) null
+                    else BodyTarget(uid, date, row.optLong("size"))
+                }
+            }
+        return dir.name.toLong() to targets
+    }
+
+    fun saveTexts(
+        key: String,
+        folder: Folder,
+        validity: Long,
+        targets: List<BodyTarget>,
+        texts: JSONObject,
+        retention: Retention,
+    ) {
+        val dir = current(key, folder) ?: return
+        if (dir.name != validity.toString()) return
+        val rowsForBatch =
+            targets
+                .map { it.uid / 256 }
+                .distinct()
+                .associateWith { index ->
+                    rows(block(dir, index * 256)).map { it.getLong("uid") }.toSet()
+                }
+        targets.forEach { item ->
+            val uid = item.uid.toString()
+            if (
+                texts.has(uid) &&
+                    retention.includes(item.date) &&
+                    rowsForBatch.getValue(item.uid / 256).contains(item.uid)
+            )
+                save(bodyFile(dir, item.uid, item.date), texts.getString(uid))
+        }
+    }
+}

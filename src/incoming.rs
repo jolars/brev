@@ -124,6 +124,15 @@ fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) 
             "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])",
         )
         .map_err(|_| "Cannot load message headers.")?;
+    Ok(header_page(
+        &batch,
+        validity,
+        folder,
+        if start > 1 { start } else { 0 },
+    ))
+}
+
+fn header_page(batch: &[imap::types::Fetch], validity: u32, folder: Folder, before: u32) -> Value {
     let mut messages = vec![];
     for item in batch.iter() {
         let (Some(uid), Some(header)) = (item.uid, item.header()) else {
@@ -137,7 +146,7 @@ fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) 
         messages.push(row);
     }
     messages.sort_by_key(|row| std::cmp::Reverse(row["uid"].as_u64()));
-    Ok(json!({"messages":messages,"before":if start>1 {start} else {0}}))
+    json!({"messages":messages,"before":before})
 }
 
 fn select(
@@ -195,9 +204,118 @@ fn plain_text(bytes: &[u8]) -> Result<String> {
         .unwrap_or_else(|| "This message has no text body.".into()))
 }
 
+fn inventory(session: &mut Mailbox, provider: Provider, folder: Folder) -> Result<Value> {
+    let name = folder_name(session, provider, folder);
+    let selected = session.examine(name).map_err(|_| REFRESH)?;
+    let validity = selected.uid_validity.ok_or(REFRESH)?;
+    // A negative UID denotes a read message. Reject incomplete scans before pruning.
+    let mut ids = std::collections::BTreeMap::new();
+    for start in (1..=selected.exists).step_by(4096) {
+        let end = selected.exists.min(start.saturating_add(4095));
+        for item in session
+            .fetch(format!("{start}:{end}"), "(UID FLAGS)")
+            .map_err(|_| REFRESH)?
+            .iter()
+        {
+            if let Some(uid) = item.uid {
+                let value = i64::from(uid);
+                ids.insert(
+                    uid,
+                    if item.flags().contains(&Flag::Seen) {
+                        -value
+                    } else {
+                        value
+                    },
+                );
+            }
+        }
+    }
+    if ids.len() != selected.exists as usize {
+        return Err(REFRESH);
+    }
+    Ok(json!({"validity":validity,"ids":ids.into_values().collect::<Vec<_>>()}))
+}
+
+fn uid_set(uids: &[u32], limit: usize) -> Result<String> {
+    if uids.is_empty() || uids.len() > limit || uids.contains(&0) {
+        return Err(REFRESH);
+    }
+    Ok(uids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(","))
+}
+
+fn download(
+    session: &mut Mailbox,
+    provider: Provider,
+    folder: Folder,
+    validity: u32,
+    uids: &[u32],
+    bodies: bool,
+) -> Result<Value> {
+    let set = uid_set(uids, if bodies { 16 } else { 256 })?;
+    select(
+        session,
+        provider,
+        &MessageId {
+            folder,
+            validity,
+            uid: uids[0],
+        },
+        false,
+    )?;
+    if !bodies {
+        let batch = session
+            .uid_fetch(set, "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])")
+            .map_err(|_| REFRESH)?;
+        return Ok(header_page(&batch, validity, folder, 0));
+    }
+    let mut texts = serde_json::Map::new();
+    let batch = session
+        .uid_fetch(set, "(UID RFC822.SIZE BODY.PEEK[]<0.8388608>)")
+        .map_err(|_| REFRESH)?;
+    for item in batch.iter() {
+        if let (Some(uid), Some(bytes)) = (item.uid, item.body())
+            && uids.contains(&uid)
+            && item.size.is_some_and(|size| size as usize == bytes.len())
+            && let Ok(text) = plain_text(bytes)
+        {
+            texts.insert(uid.to_string(), Value::String(text));
+        }
+    }
+    Ok(Value::Object(texts))
+}
+
 pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
     let mut session = connect(account)?;
     let result = match action {
+        Action::Inventory { folder } => inventory(&mut session, account.provider, folder),
+        Action::Headers {
+            folder,
+            validity,
+            uids,
+        } => download(
+            &mut session,
+            account.provider,
+            folder,
+            validity,
+            &uids,
+            false,
+        ),
+        Action::Bodies {
+            folder,
+            validity,
+            uids,
+        } => download(
+            &mut session,
+            account.provider,
+            folder,
+            validity,
+            &uids,
+            true,
+        ),
         Action::List { folder, before } => list(&mut session, account.provider, folder, before),
         Action::Open { id } => {
             let uid = select(&mut session, account.provider, &id, false)?;
@@ -247,6 +365,14 @@ pub(super) fn save_sent(account: &Account, mime: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bounded_uid_batches() {
+        assert_eq!(uid_set(&[1, u32::MAX], 2).unwrap(), "1,4294967295");
+        assert!(uid_set(&[], 2).is_err());
+        assert!(uid_set(&[0], 2).is_err());
+        assert!(uid_set(&[1, 2, 3], 2).is_err());
+    }
+
     #[test]
     fn trash_role_requires_a_selectable_folder() {
         let role = NameAttribute::from(r"\TRASH");

@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationService
+import org.json.JSONArray
 import org.json.JSONObject
 
 // The job service and the UI share account updates, including rotated Outlook tokens.
@@ -15,6 +16,7 @@ internal class MailClient(
     private val app: Application,
     private val store: AccountStore,
     private val execute: (Account, String, JSONObject) -> JSONObject,
+    private val background: Boolean = false,
     private val schedule: (Set<FetchInterval>) -> Unit = {},
 ) {
     companion object {
@@ -22,7 +24,7 @@ internal class MailClient(
 
         fun shared(app: Application) =
             instance
-                ?: MailClient(app, AccountStore(app), MailEngine::execute) {
+                ?: MailClient(app, AccountStore(app), MailEngine::execute, true) {
                         scheduleFetch(app, it)
                     }
                     .also { instance = it }
@@ -31,8 +33,19 @@ internal class MailClient(
     private val storage = Mutex()
     private val requests = mutableMapOf<String, Mutex>()
     private var loaded = false
-    private var inbox = JSONObject()
-    val updates = MutableSharedFlow<String>()
+    private val cache = store.cache
+    private val disk = Mutex()
+    private val syncing = Mutex()
+    val updates = MutableSharedFlow<Pair<String, Folder>>()
+
+    private suspend fun <T> onDisk(action: MailCache.() -> T) = disk.withLock {
+        withContext(Dispatchers.IO) { cache.action() }
+    }
+
+    fun scheduleDownload() {
+        if (background && accounts.isNotEmpty()) scheduleSync(app)
+    }
+
     var accounts by mutableStateOf(emptyList<Account>())
         private set
 
@@ -44,10 +57,15 @@ internal class MailClient(
         val saved = withContext(Dispatchers.IO) { store.load() to store.loadFetch() }
         accounts = saved.first
         settings = saved.second
-        inbox =
-            withContext(Dispatchers.IO) {
-                runCatching { store.loadInbox() }.getOrDefault(JSONObject())
+        onDisk {
+            val legacy = runCatching { store.loadInbox() }.getOrNull()
+            for (account in accounts) {
+                legacy?.optJSONObject(account.key)?.optJSONObject("page")?.let {
+                    put(account.key, Folder.Inbox, it)
+                }
             }
+            if (legacy != null && legacy.length() > 0) store.saveInbox(JSONObject())
+        }
         loaded = true
     }
 
@@ -56,12 +74,9 @@ internal class MailClient(
     suspend fun configure(value: FetchSettings) = storage.withLock {
         withContext(Dispatchers.IO) { store.saveFetch(value) }
         settings = value
-        val disabled = accounts.filter { settings.interval(it.key) == FetchInterval.Manual }
-        if (disabled.any { inbox.has(it.key) }) {
-            disabled.forEach { inbox.remove(it.key) }
-            saveInbox()
-        }
+        onDisk { accounts.forEach { prune(it.key, value.bodies(it.key)) } }
         reconcile()
+        scheduleDownload()
     }
 
     private suspend fun persist(value: List<Account>) {
@@ -73,9 +88,13 @@ internal class MailClient(
         lock(key).withLock {
             storage.withLock {
                 val remaining = accounts.filterNot { it.key == key }
-                if (inbox.remove(key) != null) saveInbox()
-                if (account == null && key in settings.overrides) {
-                    val updated = settings.copy(overrides = settings.overrides - key)
+                onDisk { remove(key) }
+                if (account == null) {
+                    val updated =
+                        settings.copy(
+                            overrides = settings.overrides - key,
+                            bodyOverrides = settings.bodyOverrides - key,
+                        )
                     withContext(Dispatchers.IO) { store.saveFetch(updated) }
                     settings = updated
                 }
@@ -112,8 +131,13 @@ internal class MailClient(
         return withContext(Dispatchers.IO) { execute(account, credential, request) }
     }
 
-    suspend fun check(account: Account) =
-        Page.parse(account.key, Folder.Inbox, request(account, listRequest(Folder.Inbox, 0), false))
+    suspend fun add(account: Account): Page {
+        val data = request(account, listRequest(Folder.Inbox, 0), false)
+        val page = Page.parse(account.key, Folder.Inbox, data)
+        replace(account.key, account)
+        onDisk { runCatching { put(account.key, Folder.Inbox, data) } }
+        return page
+    }
 
     private fun listRequest(folder: Folder, before: Int) =
         JSONObject().put("op", "list").put("folder", folder.name).put("before", before)
@@ -123,25 +147,33 @@ internal class MailClient(
     suspend fun call(key: String, payload: JSONObject) =
         lock(key).withLock {
             val result = request(accounts.first { it.key == key }, payload)
-            storage.withLock {
-                if (inbox.optJSONObject(key)?.getJSONObject("page")?.applyChange(payload) == true)
-                    saveInbox()
+            onDisk {
+                try {
+                    change(key, payload)
+                } catch (_: Exception) {
+                    // A completed server action must not be reported as a failed move.
+                    // Reconcile the stale block on the next sync.
+                }
             }
             result
         }
 
-    private suspend fun saveInbox() =
-        withContext(Dispatchers.IO) {
-            store.saveInbox(inbox)
+    suspend fun cached(key: String, folder: Folder, offset: Int = 0, search: String = "") = onDisk {
+        try {
+            local(key, folder, offset, search)
+        } catch (_: Exception) {
+            null
         }
+    }
 
-    fun cached(key: String, freshOnly: Boolean = false): Page? {
-        val interval = settings.interval(key)
-        if (interval == FetchInterval.Manual) return null
-        val entry = inbox.optJSONObject(key) ?: return null
-        val age = System.currentTimeMillis() - entry.optLong("time")
-        if (freshOnly && age !in 0 until interval.millis) return null
-        return Page.parse(key, Folder.Inbox, entry.getJSONObject("page"))
+    suspend fun read(letter: Letter): String {
+        val cached = onDisk {
+            runCatching { body(letter, settings.bodies(letter.owner)) }.getOrNull()
+        }
+        if (cached != null) return cached
+        val text = call(letter.owner, letter.request("open")).getString("body")
+        onDisk { runCatching { body(letter, settings.bodies(letter.owner), text) } }
+        return text
     }
 
     suspend fun page(
@@ -149,6 +181,7 @@ internal class MailClient(
         folder: Folder,
         before: Int,
         scheduled: FetchInterval? = null,
+        notify: Boolean = false,
     ): Page =
         lock(key).withLock {
             val account = accounts.first { it.key == key }
@@ -156,24 +189,72 @@ internal class MailClient(
                 throw MailFailure("Schedule changed.")
             val response = request(account, listRequest(folder, before))
             val page = Page.parse(key, folder, response)
-            if (folder == Folder.Inbox && before == 0)
-                storage.withLock {
-                    if (
-                        settings.interval(key) != FetchInterval.Manual &&
-                            accounts.any { it.key == key }
-                    ) {
-                        inbox.put(
-                            key,
-                            JSONObject()
-                                .put("time", System.currentTimeMillis())
-                                .put("page", response),
-                        )
-                        saveInbox()
-                        if (scheduled != null) updates.emit(key)
-                    }
-                }
+            onDisk { runCatching { put(key, folder, response, newest = before == 0) } }
+            if (scheduled != null || notify) updates.emit(key to folder)
             page
         }
+
+    private suspend fun syncHeaders(key: String, folder: Folder) {
+        fun payload(op: String) = JSONObject().put("op", op).put("folder", folder.name)
+        val (validity, missing) =
+            lock(key).withLock {
+                val index = request(accounts.first { it.key == key }, payload("inventory"))
+                val validity = index.getLong("validity")
+                val ids = index.getJSONArray("ids")
+                validity to
+                    onDisk {
+                        reconcile(key, folder, validity, List(ids.length()) { ids.getLong(it) })
+                    }
+            }
+        if (missing.isEmpty()) updates.emit(key to folder)
+        for ((i, batch) in missing.chunked(256).withIndex()) {
+            lock(key).withLock {
+                val data =
+                    request(
+                        accounts.first { it.key == key },
+                        payload("headers").put("validity", validity).put("uids", JSONArray(batch)),
+                    )
+                onDisk { put(key, folder, data) }
+            }
+            if (i % 20 == 0) updates.emit(key to folder)
+        }
+        if (missing.size > 256) updates.emit(key to folder)
+    }
+
+    private suspend fun syncBodies(key: String, folder: Folder) {
+        val (validity, targets) = onDisk { pending(key, folder, settings.bodies(key)) } ?: return
+        for (batch in batches(targets)) {
+            lock(key).withLock {
+                val keep = batch.filter { settings.bodies(key).includes(it.date) }
+                if (keep.isEmpty()) return@withLock
+                val payload =
+                    JSONObject()
+                        .put("op", "bodies")
+                        .put("folder", folder.name)
+                        .put("validity", validity)
+                        .put("uids", JSONArray(keep.map { it.uid }))
+                val texts = request(accounts.first { it.key == key }, payload)
+                onDisk { saveTexts(key, folder, validity, keep, texts, settings.bodies(key)) }
+            }
+        }
+    }
+
+    suspend fun sync(interval: FetchInterval?) = syncing.withLock {
+        load()
+        val keys =
+            accounts.map { it.key }.filter { interval == null || settings.interval(it) == interval }
+        onDisk { keys.forEach { prune(it, settings.bodies(it)) } }
+        for (headers in listOf(true, false)) for (folder in Folder.entries) for (key in keys) {
+            if (interval != null && settings.interval(key) != interval) continue
+            try {
+                if (headers) syncHeaders(key, folder) else syncBodies(key, folder)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A missing folder or unavailable account must not block other mailboxes.
+            }
+        }
+    }
 
     suspend fun fetch(interval: FetchInterval) = supervisorScope {
         load()

@@ -64,6 +64,19 @@ struct MessageId {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Action {
+    Inventory {
+        folder: Folder,
+    },
+    Headers {
+        folder: Folder,
+        validity: u32,
+        uids: Vec<u32>,
+    },
+    Bodies {
+        folder: Folder,
+        validity: u32,
+        uids: Vec<u32>,
+    },
     List {
         folder: Folder,
         #[serde(default)]

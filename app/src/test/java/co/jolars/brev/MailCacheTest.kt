@@ -1,0 +1,98 @@
+package co.jolars.brev
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class MailCacheTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private fun cache() =
+        MailCache(
+            temp.root,
+            { if (it.exists()) it.readText() else null },
+            { file, value ->
+                file.parentFile!!.mkdirs()
+                file.writeText(value)
+            },
+        )
+
+    private fun page(ids: IntRange, validity: Long = 2L) =
+        JSONObject()
+            .put("before", 0)
+            .put(
+                "messages",
+                JSONArray(
+                    ids.map { uid ->
+                        JSONObject()
+                            .put("uid", uid)
+                            .put("validity", validity)
+                            .put("subject", "Letter $uid")
+                            .put("seen", false)
+                            .put("date", 100)
+                            .put("size", 500)
+                    }
+                ),
+            )
+
+    @Test
+    fun localPagesSurviveRestartAndSearchAcrossBlocks() {
+        val cache = cache()
+        cache.put("a", Folder.Inbox, page(1..600))
+        cache.put("a", Folder.Inbox, page(590..601))
+        val reopened = cache()
+        val first = reopened.local("a", Folder.Inbox)!!
+        assertTrue(first.before < 0)
+        assertEquals(601L, first.letters.first().uid)
+        assertEquals(511L, reopened.local("a", Folder.Inbox, -first.before)!!.letters.first().uid)
+        assertEquals(
+            42L,
+            reopened.local("a", Folder.Inbox, search = "Letter 42")!!.letters.last().uid,
+        )
+        assertNull(reopened.local("a", Folder.Sent))
+        assertNull(reopened.local("b", Folder.Inbox))
+        assertEquals(listOf(602L), reopened.reconcile("a", Folder.Inbox, 2, (1L..602L).toList()))
+    }
+
+    @Test
+    fun movesFlagsAndUidValidityInvalidateOnlyMatchingMail() {
+        val cache = cache()
+        cache.put("a", Folder.Trash, page(1..3))
+        val letter = cache.local("a", Folder.Trash)!!.letters.first()
+        cache.body(letter, Retention.All, "text")
+        cache.change("a", letter.copy(validity = 8).request("archive"))
+        assertEquals("text", cache.body(letter, Retention.All))
+        cache.change("a", letter.request("archive"))
+        assertNull(cache.body(letter, Retention.All))
+        cache.reconcile("a", Folder.Trash, 2, listOf(-2L))
+        assertTrue(cache.local("a", Folder.Trash)!!.letters.single().seen)
+        assertEquals(listOf(2L), cache.reconcile("a", Folder.Trash, 3, listOf(2L)))
+        assertTrue(cache.local("a", Folder.Trash)!!.letters.isEmpty())
+    }
+
+    @Test
+    fun textRetentionAndRemovalLeaveHeadersUntilAccountRemoval() {
+        val cache = cache()
+        cache.put("a", Folder.Archive, page(1..2))
+        val letter = cache.local("a", Folder.Archive)!!.letters.first()
+        val (validity, pending) = cache.pending("a", Folder.Archive, Retention.All)!!
+        cache.saveTexts(
+            "a",
+            Folder.Archive,
+            validity,
+            pending,
+            JSONObject().put("2", "text"),
+            Retention.All,
+        )
+        assertEquals("text", cache().body(letter, Retention.All))
+        assertEquals(1, cache.pending("a", Folder.Archive, Retention.All)!!.second.size)
+        cache.prune("a", Retention.Month)
+        assertNull(cache.body(letter, Retention.All))
+        assertEquals(2, cache.local("a", Folder.Archive)!!.letters.size)
+        cache.remove("a")
+        assertNull(cache.local("a", Folder.Archive))
+    }
+}

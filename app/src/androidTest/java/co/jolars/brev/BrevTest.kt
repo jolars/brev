@@ -21,6 +21,57 @@ class BrevTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @Test
+    fun fullDownloadRestoresTextOfflineAndRespectsChanges() {
+        val store = AccountStore(app, "download-test")
+        val account = Account(Provider.Fastmail, "local@example.org", "local", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.saveFetch(FetchSettings(retention = Retention.All))
+        val calls = CopyOnWriteArrayList<String>()
+        val client =
+            MailClient(
+                app,
+                store,
+                { _, _, request ->
+                    val op = request.getString("op")
+                    calls.add(op)
+                    when (op) {
+                        "inventory" -> JSONObject("""{"validity":5,"ids":[-12]}""")
+                        "headers" ->
+                            JSONObject(
+                                """{"messages":[{"uid":12,"validity":5,"date":100,"seen":true,"size":150,"subject":"Test"}],"before":0}"""
+                            )
+                        "bodies" -> JSONObject().put("12", "Saved text")
+                        else -> error("Unexpected request")
+                    }
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            client.sync(null)
+            assertEquals(4, calls.count { it == "headers" })
+            assertEquals(4, calls.count { it == "bodies" })
+            calls.clear()
+            client.sync(null)
+            assertEquals(List(4) { "inventory" }, calls.toList())
+            val offline = MailClient(app, store, { _, _, _ -> throw MailFailure("Offline") })
+            offline.load()
+            for (folder in Folder.entries) {
+                val letter = offline.cached(account.key, folder)!!.letters.single()
+                assertEquals("Saved text", offline.read(letter))
+            }
+            offline.configure(
+                FetchSettings(
+                    retention = Retention.All,
+                    bodyOverrides = mapOf(account.key to Retention.OnDemand),
+                )
+            )
+            val letter = offline.cached(account.key, Folder.Inbox)!!.letters.single()
+            assertTrue(runCatching { offline.read(letter) }.exceptionOrNull() is MailFailure)
+            offline.replace(account.key, null)
+        }
+    }
+
+    @Test
     fun scheduledChecksUseOverridesAndRestoreEncryptedInboxHeaders() {
         val store = AccountStore(app, "fetch-test")
         val accounts =
@@ -63,13 +114,22 @@ class BrevTest {
             val restored = newClient()
             restored.load()
             val key = accounts.first().key
-            assertEquals("Private header", restored.cached(key, true)?.letters?.single()?.subject)
-            assertNull(restored.cached(accounts[1].key))
-            val bytes = File(app.noBackupFilesDir, "fetch-test.inbox").readBytes()
+            assertEquals(
+                "Private header",
+                restored.cached(key, Folder.Inbox)?.letters?.single()?.subject,
+            )
+            assertNull(restored.cached(accounts[1].key, Folder.Inbox))
+            val bytes =
+                File(app.noBackupFilesDir, "fetch-test.mail")
+                    .walk()
+                    .first { it.name.endsWith(".headers") }
+                    .readBytes()
             assertFalse(bytes.decodeToString().contains("Private header"))
             restored.configure(FetchSettings())
             assertTrue(scheduled.isEmpty())
-            assertEquals(0, store.loadInbox().length())
+            assertNotNull(restored.cached(key, Folder.Inbox))
+            restored.replace(key, null)
+            assertNull(restored.cached(key, Folder.Inbox))
         }
         store.save(emptyList())
     }
@@ -77,6 +137,7 @@ class BrevTest {
     @Test
     fun swipesMoveMessagesOnlyAfterSuccessfulRequests() {
         val store = AccountStore(app, "swipe-test")
+        store.cache.remove("ada@example.org")
         store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
         val settings = app.getSharedPreferences("swipe-test", 0)
         settings.edit().clear().apply()
@@ -130,6 +191,7 @@ class BrevTest {
     @Test
     fun changedSwipeSettingsPersistAndControlBothDirections() {
         val store = AccountStore(app, "settings-test")
+        store.cache.remove("ada@example.org")
         store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
         val settings = app.getSharedPreferences("settings-test", 0)
         settings.edit().clear().apply()
@@ -151,7 +213,7 @@ class BrevTest {
         ui.setContent { MaterialTheme { Brev(model) } }
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Inbox").assertIsSelected()
-        ui.onNodeWithContentDescription("Search loaded messages").performTextInput("One")
+        ui.onNodeWithContentDescription("Search mail").performTextInput("One")
         ui.onNodeWithText("Two").assertDoesNotExist()
         ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText("Two").assertIsDisplayed()
@@ -183,6 +245,7 @@ class BrevTest {
     @Test
     fun pullToRefreshWorksInEmptyAndPopulatedFolders() {
         val store = AccountStore(app, "refresh-test")
+        store.cache.remove("ada@example.org")
         store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
         val calls = AtomicInteger()
         val model = ui.runOnUiThread {
@@ -232,6 +295,7 @@ class BrevTest {
     fun readReplyAndArchiveWithEncryptedAccount() {
         val store = AccountStore(app, "test-accounts")
         val fake = Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "test-password")
+        store.cache.remove(fake.key)
         store.save(listOf(fake))
         val encrypted = File(app.noBackupFilesDir, "test-accounts").readBytes().decodeToString()
         assertFalse(encrypted.contains(fake.secret))

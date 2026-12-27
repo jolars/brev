@@ -124,6 +124,54 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
 }
 
 @Composable
+private fun StorageDialog(model: MailModel, close: () -> Unit) {
+    var settings by remember { mutableStateOf(model.fetchSettings) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Local mail") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Brev keeps all headers. Choose how much plain text to keep offline. The first download can use a lot of data."
+                )
+                IntervalMenu(
+                    "Keep message text",
+                    settings.retention,
+                    Retention.entries,
+                    { it.label },
+                ) {
+                    settings = settings.copy(retention = requireNotNull(it))
+                }
+                HorizontalDivider()
+                model.accounts.forEach { account ->
+                    IntervalMenu(
+                        account.address,
+                        settings.bodyOverrides[account.key],
+                        Retention.entries,
+                        { it.label },
+                        settings.retention,
+                    ) { choice ->
+                        val overrides =
+                            if (choice == null) settings.bodyOverrides - account.key
+                            else settings.bodyOverrides + (account.key to choice)
+                        settings = settings.copy(bodyOverrides = overrides)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                model.setFetchSettings(settings)
+                close()
+            }) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
+@Composable
 private fun FetchDialog(model: MailModel, close: () -> Unit) {
     var settings by remember { mutableStateOf(model.fetchSettings) }
     AlertDialog(
@@ -132,7 +180,7 @@ private fun FetchDialog(model: MailModel, close: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Android may delay inbox checks to save battery.")
-                IntervalMenu("Default", settings.default) {
+                IntervalMenu("Default", settings.default, FetchInterval.entries, { it.label }) {
                     settings = settings.copy(default = requireNotNull(it))
                 }
                 HorizontalDivider()
@@ -140,6 +188,8 @@ private fun FetchDialog(model: MailModel, close: () -> Unit) {
                     IntervalMenu(
                         account.address,
                         settings.overrides[account.key],
+                        FetchInterval.entries,
+                        { it.label },
                         settings.default,
                     ) { interval ->
                         val overrides =
@@ -163,11 +213,13 @@ private fun FetchDialog(model: MailModel, close: () -> Unit) {
 }
 
 @Composable
-private fun IntervalMenu(
+private fun <T> IntervalMenu(
     label: String,
-    current: FetchInterval?,
-    default: FetchInterval? = null,
-    choose: (FetchInterval?) -> Unit,
+    current: T?,
+    choices: List<T>,
+    labelOf: (T) -> String,
+    default: T? = null,
+    choose: (T?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -175,7 +227,7 @@ private fun IntervalMenu(
             Text(label, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    current?.label ?: "Use default (${default?.label})",
+                    current?.let(labelOf) ?: "Use default (${default?.let(labelOf)})",
                     Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -191,9 +243,9 @@ private fun IntervalMenu(
                         expanded = false
                     },
                 )
-            FetchInterval.entries.forEach { interval ->
+            choices.forEach { interval ->
                 DropdownMenuItem(
-                    text = { Text(interval.label) },
+                    text = { Text(labelOf(interval)) },
                     onClick = {
                         choose(interval)
                         expanded = false
@@ -210,6 +262,7 @@ fun Inbox(model: MailModel, listState: LazyListState) {
     var accounts by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var gestures by rememberSaveable { mutableStateOf(false) }
+    var storage by remember { mutableStateOf(false) }
     var fetching by remember { mutableStateOf(false) }
     val search = model.query.isNotBlank()
     val focus = LocalFocusManager.current
@@ -217,12 +270,17 @@ fun Inbox(model: MailModel, listState: LazyListState) {
         model.query = ""
         focus.clearFocus()
     }
-    val rows = model.letters.filter { it.matches(model.query.trim()) }
+    val rows =
+        if (!search) model.letters
+        else
+            (model.letters.filter { it.matches(model.query.trim()) } + model.matches.orEmpty())
+                .distinctBy { it.key }
     val enabled = !model.busy
     val owner = model.selected ?: model.accounts.first().key
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
     if (accounts) Accounts(model) { accounts = false }
     if (gestures) SwipeDialog(model) { gestures = false }
+    if (storage) StorageDialog(model) { storage = false }
     if (fetching) FetchDialog(model) { fetching = false }
     BackHandler(model.query.isNotEmpty()) { clearSearch() }
     Box(Modifier.fillMaxSize()) {
@@ -241,7 +299,7 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                     onValueChange = { model.query = it },
                     modifier =
                         Modifier.weight(1f).padding(vertical = 6.dp).semantics {
-                            contentDescription = "Search loaded messages"
+                            contentDescription = "Search mail"
                         },
                     singleLine = true,
                     shape = CircleShape,
@@ -272,6 +330,13 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                         settings = true
                     }
                     DropdownMenu(settings, { settings = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Local mail") },
+                            onClick = {
+                                settings = false
+                                storage = true
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("Swipe gestures") },
                             onClick = {
@@ -392,7 +457,7 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                         }
                         HorizontalDivider(Modifier.padding(start = 20.dp))
                     }
-                    if (model.more)
+                    if (model.more && !search)
                         item {
                             TextButton(
                                 { model.refresh(loadMore = true) },

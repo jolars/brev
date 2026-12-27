@@ -22,6 +22,12 @@ class AccountStore(context: Context, name: String = "accounts") {
     private val file = AtomicFile(File(context.noBackupFilesDir, name))
     private val settings = AtomicFile(File(context.noBackupFilesDir, "$name.fetch"))
     private val inbox = AtomicFile(File(context.noBackupFilesDir, "$name.inbox"))
+    internal val cache =
+        MailCache(
+            File(context.noBackupFilesDir, "$name.mail"),
+            { read(AtomicFile(it)) },
+            { target, value -> write(AtomicFile(target), value) },
+        )
     private val alias = "brev.$name"
     private val key: SecretKey by lazy {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -40,15 +40,30 @@ class MailTest {
     }
 
     @Test
-    fun inboxCacheTracksReadStateAndMovesOnlyForMatchingMessageIds() {
-        assertFalse(response.applyChange(letter.copy(folder = Folder.Sent).request("delete")))
-        assertFalse(response.applyChange(letter.copy(validity = 9).request("archive")))
-        assertFalse(response.applyChange(letter.copy(uid = 4).request("delete")))
-        assertFalse(response.applyChange(letter.request("open")))
-        assertTrue(response.applyChange(letter.request("seen").put("seen", false)))
-        assertFalse(Page.parse("work", Folder.Inbox, response).letters.single().seen)
-        assertTrue(response.applyChange(letter.request("delete")))
-        assertTrue(Page.parse("work", Folder.Inbox, response).letters.isEmpty())
+    fun retentionDefaultsOverridesAndBoundaries() {
+        val now = 20000000L
+        assertEquals(Retention.Quarter, FetchSettings.parse(JSONObject()).retention)
+        val settings =
+            FetchSettings(
+                retention = Retention.Month,
+                bodyOverrides = mapOf("work" to Retention.All, "home" to Retention.OnDemand),
+            )
+        val restored = FetchSettings.parse(JSONObject(settings.json().toString()))
+        assertEquals(settings, restored)
+        assertTrue(restored.bodies("work").includes(0, now))
+        assertFalse(restored.bodies("home").includes(now, now))
+        assertTrue(restored.bodies("other").includes(now - 30 * 86400, now))
+        assertFalse(restored.bodies("other").includes(now - 30 * 86400 - 1, now))
+    }
+
+    @Test
+    fun downloadsBoundMessageCountAndBytes() {
+        val items =
+            (1L..20L).map { BodyTarget(it, 1, 1) } +
+                listOf(BodyTarget(21, 1, 8388608), BodyTarget(22, 1, 8388609))
+        val groups = batches(items)
+        assertEquals(listOf(16, 4, 1), groups.map { it.size })
+        assertEquals(items.dropLast(1), groups.flatten())
     }
 
     @Test

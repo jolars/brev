@@ -9,7 +9,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
 import org.json.JSONObject
@@ -93,17 +93,36 @@ internal constructor(
     var draft by mutableStateOf<Draft?>(null)
     var query by mutableStateOf("")
 
+    var matches by mutableStateOf<List<Letter>?>(null)
+        private set
+
     init {
         viewModelScope.launch {
-            client.updates.collect { key ->
+            snapshotFlow { Triple(query.trim(), folder, selected) }
+                .collectLatest { (term, target, owner) ->
+                    matches = null
+                    if (term.isNotEmpty()) {
+                        delay(200)
+                        matches =
+                            accounts
+                                .filter { owner == null || owner == it.key }
+                                .flatMap {
+                                    client.cached(it.key, target, search = term)?.letters.orEmpty()
+                                }
+                                .sortedByDescending { it.time }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            client.updates.collect { (key, target) ->
                 launch {
                     snapshotFlow { busy }.first { !it }
-                    if (folder == Folder.Inbox && (selected == null || selected == key)) {
-                        client.cached(key)?.let { page ->
-                            applyPages(
-                                mapOf(key to page.withHistory(letters, older[key] ?: page.before))
-                            )
-                        }
+                    if (target != folder || (selected != null && selected != key)) return@launch
+                    val page = client.cached(key, target) ?: return@launch
+                    if (!busy && folder == target && (selected == null || selected == key)) {
+                        applyPages(
+                            mapOf(key to page.withHistory(letters, older[key] ?: page.before))
+                        )
                     }
                 }
             }
@@ -114,6 +133,7 @@ internal constructor(
     private fun scheduleFetches() {
         try {
             client.reconcile()
+            client.scheduleDownload()
         } catch (e: MailFailure) {
             notice = e.message
         }
@@ -123,16 +143,7 @@ internal constructor(
         client.load()
         accountsLoaded = true
         scheduleFetches()
-        if (accounts.isNotEmpty()) {
-            applyPages(
-                accounts
-                    .mapNotNull { account ->
-                        client.cached(account.key)?.let { account.key to it }
-                    }
-                    .toMap()
-            )
-            refreshPage(initial = true)
-        }
+        if (accounts.isNotEmpty()) showFolder()
     }
 
     override fun onCleared() {
@@ -183,8 +194,7 @@ internal constructor(
     fun connect(account: Account) = work { addAccount(account) }
 
     private suspend fun addAccount(account: Account) {
-        val first = client.check(account)
-        client.replace(account.key, account)
+        val first = client.add(account)
         scheduleFetches()
         selected = account.key
         folder = Folder.Inbox
@@ -202,12 +212,13 @@ internal constructor(
         query = ""
         letters = emptyList()
         older = emptyMap()
-        if (accounts.isNotEmpty()) refreshPage()
+        if (accounts.isNotEmpty()) showFolder()
     }
 
     fun refreshCurrentFolder(onLoaded: () -> Unit) =
         work(isRefresh = true) {
             refreshPage()
+            client.scheduleDownload()
             onLoaded()
         }
 
@@ -220,38 +231,65 @@ internal constructor(
             }
             selected = owner
             folder = target
-            refreshPage(loadMore)
+            if (loadMore) refreshPage(true) else showFolder()
         }
 
-    private suspend fun refreshPage(loadMore: Boolean = false, initial: Boolean = false) =
-        coroutineScope {
-            val active = accounts.filter {
-                (!initial || client.cached(it.key, freshOnly = true) == null) &&
-                    (selected == null || it.key == selected) &&
-                    (!loadMore || (older[it.key] ?: 0) > 0)
-            }
-            val results =
-                active
-                    .map { account ->
-                        async {
-                            try {
-                                account.key to
-                                    client.page(
-                                        account.key,
-                                        folder,
-                                        if (loadMore) older.getValue(account.key) else 0,
-                                    )
-                            } catch (e: MailFailure) {
-                                notice = "${account.address} · ${e.message}"
-                                null
-                            }
-                        }
+    private suspend fun showFolder() {
+        val active = accounts.filter { selected == null || selected == it.key }
+        val cached =
+            active
+                .mapNotNull { account ->
+                    client.cached(account.key, folder)?.let { account.key to it }
+                }
+                .toMap()
+        applyPages(cached)
+        if (cached.isEmpty()) refreshPage()
+        else {
+            val target = folder
+            active.forEach { account ->
+                viewModelScope.launch {
+                    try {
+                        client.page(account.key, target, 0, notify = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        /* Keep the local copy available offline. */
                     }
-                    .awaitAll()
-                    .filterNotNull()
-                    .toMap()
-            applyPages(results, loadMore)
+                }
+            }
         }
+    }
+
+    private suspend fun refreshPage(loadMore: Boolean = false) = coroutineScope {
+        accounts
+            .filter { selected == null || selected == it.key }
+            .forEach { account ->
+                launch {
+                    val key = account.key
+                    val cursor = if (loadMore) older[key] ?: 0 else 0
+                    if (loadMore && cursor == 0) return@launch
+                    try {
+                        val page =
+                            if (cursor < 0) client.cached(key, folder, -cursor) ?: return@launch
+                            else {
+                                val fresh = client.page(key, folder, cursor)
+                                val saved = if (cursor == 0) client.cached(key, folder) else null
+                                if (
+                                    saved != null &&
+                                        (saved.before != 0 ||
+                                            fresh.before == 0 ||
+                                            saved.letters.size > fresh.letters.size)
+                                )
+                                    saved
+                                else fresh
+                            }
+                        applyPages(mapOf(key to page), loadMore)
+                    } catch (e: MailFailure) {
+                        notice = "${account.address} · ${e.message}"
+                    }
+                }
+            }
+    }
 
     private fun applyPages(results: Map<String, Page>, loadMore: Boolean = false) {
         val previous = if (loadMore) letters else letters.filterNot { it.owner in results }
@@ -265,7 +303,7 @@ internal constructor(
     fun open(letter: Letter) = work {
         opened = letter
         body = null
-        val text = client.call(letter.owner, letter.request("open")).getString("body")
+        val text = client.read(letter)
         if (opened?.key != letter.key) return@work
         body = text
         if (!letter.seen) mark(letter, true)
@@ -274,6 +312,7 @@ internal constructor(
     private suspend fun mark(letter: Letter, seen: Boolean) {
         client.call(letter.owner, letter.request("seen").put("seen", seen))
         letters = letters.map { if (it.key == letter.key) it.copy(seen = seen) else it }
+        matches = matches?.map { if (it.key == letter.key) it.copy(seen = seen) else it }
         if (opened?.key == letter.key) opened = letter.copy(seen = seen)
     }
 
@@ -283,6 +322,7 @@ internal constructor(
         if (!action.availableIn(letter.folder)) return@work
         client.call(letter.owner, letter.request(action.name.lowercase()))
         letters = letters.filterNot { it.key == letter.key }
+        matches = matches?.filterNot { it.key == letter.key }
         opened = null
         body = null
         notice = if (action == SwipeAction.Archive) "Archived" else "Moved to Trash"

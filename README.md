@@ -4,10 +4,10 @@ Brev is a small email app for Android 9 and later. Read mail across accounts or
 switch to a single mailbox. Open a message to mark it read, reply, mark it
 unread, or archive it. Compose a message from any connected address.
 
-Brev loads the latest 40 messages per account when you open a folder. Pull down
-at the top of the message list to check for mail. Load older messages at the end
-of the list. Search covers the headers already loaded. The reader displays plain
-text, including text extracted from HTML, and never loads remote images.
+Brev shows saved mail as soon as you open a folder. Pull down to refresh. Search
+covers the sender, subject, and account of messages saved for the current
+folder. The reader displays plain text, including text extracted from HTML, and
+never loads remote images.
 
 Swipe left on a message to move it to Trash or right to archive it. You can
 archive messages from Inbox and Trash. To change either gesture or turn it off,
@@ -21,10 +21,26 @@ of 15, 30, or 60 minutes, or leave it on **Manual**. Each account follows the
 default unless you choose a different interval for it. Select **Use default** to
 remove an override.
 
-Brev checks each scheduled inbox when a network is available. Android may delay
-checks to save battery. Brev encrypts the latest 40 message headers per
-scheduled account on your device. It downloads the body when you open a message.
-You can still pull down to refresh at any time.
+Brev checks scheduled accounts when a network is available. Android may delay
+checks to save battery.
+
+## Local mail
+
+Brev saves encrypted headers for all messages in Inbox, Archive, Sent, and
+Trash, including accounts set to **Manual**. The first download runs in the
+background. Open Brev or pull down to resume an interrupted download.
+
+Under **Settings**, open **Local mail** to choose how much message text to keep
+on the phone. The default is **90 days**. Choose **30 days**, **One year**, or
+**All mail** to change it. Choose **On demand** to download text only when you
+open a message and discard it afterward. Each account can use its own setting or
+follow the default.
+
+Brev downloads complete messages to extract plain text. The initial download can
+use substantial data, especially for messages with attachments. Brev encrypts
+the saved text and discards attachments and HTML. Shortening the retention
+period removes older text from the phone and leaves server mail unchanged.
+Removing an account clears its local mail.
 
 ## Add an account
 
@@ -58,10 +74,9 @@ Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 ## Current limits
 
 This first version supports one recipient per message. It can read messages up
-to 8 MiB including attachments. It has no attachment viewer, notifications, or
-offline access to message bodies. Unsent drafts live in memory and can be lost
-if Android stops the app. Archiving and deleting require IMAP MOVE and an
-existing destination folder.
+to 8 MiB including attachments. It has no attachment viewer or notifications.
+Unsent drafts live in memory and can be lost if Android stops the app. Archiving
+and deleting require IMAP MOVE and an existing destination folder.
 
 ## Install and update
 

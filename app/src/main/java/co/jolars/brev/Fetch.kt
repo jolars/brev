@@ -10,29 +10,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-// Keep the cached header page consistent with successful local mailbox changes.
-internal fun JSONObject.applyChange(request: JSONObject): Boolean {
-    val id = request.optJSONObject("id") ?: return false
-    if (id.getString("folder") != Folder.Inbox.name) return false
-    val messages = getJSONArray("messages")
-    for (index in 0 until messages.length()) {
-        val row = messages.getJSONObject(index)
-        if (
-            row.getLong("uid") != id.getLong("uid") ||
-                row.getLong("validity") != id.getLong("validity")
-        )
-            continue
-        when (request.getString("op")) {
-            "seen" -> row.put("seen", request.getBoolean("seen"))
-            "archive",
-            "delete" -> messages.remove(index)
-            else -> return false
-        }
-        return true
-    }
-    return false
-}
-
 enum class FetchInterval(val minutes: Int, val label: String) {
     Manual(0, "Manual"),
     QuarterHour(15, "Every 15 minutes"),
@@ -46,13 +23,19 @@ enum class FetchInterval(val minutes: Int, val label: String) {
 data class FetchSettings(
     val default: FetchInterval = FetchInterval.Manual,
     val overrides: Map<String, FetchInterval> = emptyMap(),
+    val retention: Retention = Retention.Quarter,
+    val bodyOverrides: Map<String, Retention> = emptyMap(),
 ) {
+    fun bodies(key: String) = bodyOverrides[key] ?: retention
+
     fun interval(key: String) = overrides[key] ?: default
 
     fun schedules(keys: List<String>) = keys.groupBy(::interval) - FetchInterval.Manual
 
     fun json() =
         JSONObject()
+            .put("retention", retention.days)
+            .put("bodies", JSONObject(bodyOverrides.mapValues { it.value.days }))
             .put("default", default.minutes)
             .put("overrides", JSONObject(overrides.mapValues { it.value.minutes }))
 
@@ -61,9 +44,14 @@ data class FetchSettings(
             fun interval(minutes: Int) =
                 FetchInterval.entries.find { it.minutes == minutes } ?: FetchInterval.Manual
             val overrides = json.optJSONObject("overrides") ?: JSONObject()
+            val bodies = json.optJSONObject("bodies") ?: JSONObject()
+            fun retention(days: Int) =
+                Retention.entries.find { it.days == days } ?: Retention.Quarter
             return FetchSettings(
                 interval(json.optInt("default")),
                 overrides.keys().asSequence().associateWith { interval(overrides.optInt(it)) },
+                retention(json.optInt("retention", 90)),
+                bodies.keys().asSequence().associateWith { retention(bodies.optInt(it)) },
             )
         }
     }
@@ -91,6 +79,21 @@ internal fun scheduleFetch(app: Application, intervals: Set<FetchInterval>) {
     }
 }
 
+private const val SYNC = 101
+
+internal fun scheduleSync(app: Application) {
+    val scheduler = app.getSystemService(JobScheduler::class.java)
+    if (scheduler.getPendingJob(SYNC) == null) {
+        val job =
+            JobInfo.Builder(SYNC, ComponentName(app, FetchService::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .build()
+        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS)
+            throw MailFailure("Cannot schedule mail download.")
+    }
+}
+
 class FetchService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val jobs = mutableMapOf<Int, Job>()
@@ -99,10 +102,13 @@ class FetchService : JobService() {
         val interval =
             FetchInterval.entries.firstOrNull {
                 it.minutes == params.jobId && it != FetchInterval.Manual
-            } ?: return false
+            }
+        if (interval == null && params.jobId != SYNC) return false
         jobs[params.jobId] = scope.launch {
             try {
-                MailClient.shared(application).fetch(interval)
+                val client = MailClient.shared(application)
+                if (interval != null) client.fetch(interval)
+                client.sync(interval)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -119,7 +125,7 @@ class FetchService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         jobs.remove(params.jobId)?.cancel()
-        return false
+        return params.jobId == SYNC
     }
 
     override fun onDestroy() {
