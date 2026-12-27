@@ -34,6 +34,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 private fun date(time: Long, full: Boolean = false): String {
     if (time == 0L) return ""
@@ -295,11 +296,9 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
         model.query = ""
         focus.clearFocus()
     }
-    val rows =
-        if (!search) model.letters
-        else
-            (model.letters.filter { it.matches(model.query.trim()) } + model.matches.orEmpty())
-                .distinctBy { it.key }
+    val exits = remember(listState) { mutableStateMapOf<String, SwipeExit>() }
+    val scope = rememberCoroutineScope()
+    val rows by remember(model, listState) { derivedStateOf { model.mailboxRows(exits.keys) } }
     val enabled = !model.busy
     val owner = model.selected ?: model.accounts.first().key
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
@@ -455,10 +454,28 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
                             )
                         }
                     items(rows, key = { it.key }) { letter ->
-                        SwipeRow(model, letter) {
+                        val exit = exits[letter.key]
+                        SwipeRow(
+                            model,
+                            letter,
+                            exit,
+                            onCommit = { animation ->
+                                if (letter.key !in exits) {
+                                    exits[letter.key] = animation
+                                    model.move(letter, animation.action)
+                                    scope.launch {
+                                        try {
+                                            animation.finish()
+                                        } finally {
+                                            exits.remove(letter.key)
+                                        }
+                                    }
+                                }
+                            },
+                        ) {
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable(enabled) { model.open(letter) }
+                                    .clickable(enabled && exit == null) { model.open(letter) }
                                     .padding(vertical = 15.dp)
                                     .padding(end = 18.dp)
                             ) {

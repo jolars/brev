@@ -88,7 +88,6 @@ internal constructor(
         private set
 
     private var rows by mutableStateOf(emptyList<Letter>())
-    val letters by derivedStateOf { rows.filterNot { it.key in client.moving } }
 
     private var older by mutableStateOf(emptyMap<String, Int>())
     val more
@@ -114,7 +113,14 @@ internal constructor(
     var query by mutableStateOf("")
 
     private var hits by mutableStateOf<List<Letter>?>(null)
-    val matches by derivedStateOf { hits?.filterNot { it.key in client.moving } }
+
+    internal fun mailboxRows(exiting: Set<String>): List<Letter> {
+        val term = query.trim()
+        val candidates =
+            if (term.isEmpty()) rows
+            else (rows.filter { it.matches(term) } + hits.orEmpty()).distinctBy { it.key }
+        return candidates.filterNot { it.key in client.moving && it.key !in exiting }
+    }
 
     init {
         viewModelScope.launch {

@@ -1,8 +1,11 @@
 package co.jolars.brev
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,8 +21,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
@@ -91,19 +96,40 @@ internal class SwipeGesture(private val slop: Float) {
     fun commits(x: Float, width: Int) = !cancelled && direction * x >= width * 0.45f && width > 0
 }
 
+// The move is already queued. Only the visual row stays until this finishes.
+internal class SwipeExit(val action: SwipeAction, start: Float, width: Int) {
+    val offset = Animatable(start)
+    val remaining = Animatable(1f)
+    val target = if (start < 0) -width.toFloat() else width.toFloat()
+
+    suspend fun finish() {
+        offset.animateTo(target, tween(160, easing = LinearOutSlowInEasing))
+        remaining.animateTo(0f, tween(140))
+    }
+}
+
 @Composable
-internal fun SwipeRow(model: MailModel, letter: Letter, content: @Composable () -> Unit) {
+internal fun SwipeRow(
+    model: MailModel,
+    letter: Letter,
+    exit: SwipeExit?,
+    onCommit: (SwipeExit) -> Unit,
+    content: @Composable () -> Unit,
+) {
     val settings = model.swipes
     val enabled =
-        !model.busy &&
+        exit == null &&
+            !model.busy &&
             (settings.left.availableIn(letter.folder) || settings.right.availableIn(letter.folder))
     var drag by remember(settings, enabled) { mutableFloatStateOf(0f) }
-    val offset by
+    val dragOffset by
         animateFloatAsState(
             if (settings.action(letter.folder, drag) == null) 0f else drag,
             animationSpec = if (drag == 0f) spring() else snap(),
             label = "Message swipe",
         )
+    val offset = exit?.offset?.value ?: dragOffset
+    val commit by rememberUpdatedState(onCommit)
     val gestures =
         if (!enabled) Modifier
         else
@@ -121,7 +147,7 @@ internal fun SwipeRow(model: MailModel, letter: Letter, content: @Composable () 
                             if (!change.pressed) {
                                 if (drag != 0f && gesture.commits(delta.x, size.width)) {
                                     settings.action(letter.folder, delta.x)?.let {
-                                        model.move(letter, it)
+                                        commit(SwipeExit(it, drag, size.width))
                                     }
                                 }
                                 break
@@ -142,8 +168,17 @@ internal fun SwipeRow(model: MailModel, letter: Letter, content: @Composable () 
                     }
                 }
             }
-    Box(Modifier.clipToBounds().then(gestures)) {
-        settings.action(letter.folder, offset)?.let { action ->
+    val collapse =
+        if (exit == null) Modifier
+        else
+            Modifier.layout { measurable, constraints ->
+                    val row = measurable.measure(constraints)
+                    val height = (row.height * exit.remaining.value).roundToInt()
+                    layout(row.width, height) { row.place(0, (height - row.height) / 2) }
+                }
+                .graphicsLayer { alpha = exit.remaining.value }
+    Box(Modifier.clipToBounds().then(collapse).then(gestures)) {
+        (exit?.action ?: settings.action(letter.folder, offset))?.let { action ->
             val delete = action == SwipeAction.Delete
             val colors = MaterialTheme.colorScheme
             Row(
