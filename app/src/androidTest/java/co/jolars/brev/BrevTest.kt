@@ -51,6 +51,7 @@ class BrevTest {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
         waitFor("two@example.org Inbox")
+        ui.onNodeWithText("two@example.org").assertDoesNotExist()
         ui.onNodeWithContentDescription("Mailboxes").performClick()
         ui.onNodeWithText("two@example.org").performClick()
         waitFor("Projects/Brev")

@@ -529,12 +529,6 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             else MaterialTheme.colorScheme.onSurface,
                                     )
-                                    if (model.selected == null && model.accounts.size > 1)
-                                        Text(
-                                            letter.owner,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 12.sp,
-                                        )
                                 }
                             }
                         }
