@@ -18,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -28,7 +27,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -293,36 +291,39 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                     focus.clearFocus()
                     accounts = true
                 }
-                val surface = MaterialTheme.colorScheme.surfaceContainerHigh
-                TextField(
+                val colors = MaterialTheme.colorScheme
+                BasicTextField(
                     value = model.query,
                     onValueChange = { model.query = it },
                     modifier =
-                        Modifier.weight(1f).padding(vertical = 6.dp).semantics {
-                            contentDescription = "Search mail"
-                        },
+                        Modifier.weight(1f)
+                            .padding(vertical = 6.dp)
+                            .background(colors.surfaceContainerHigh, CircleShape)
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Search mail" },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
                     singleLine = true,
-                    shape = CircleShape,
-                    placeholder = {
-                        Text(
-                            "Search mail",
-                            Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
+                    decorationBox = { field ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.weight(1f).padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (model.query.isEmpty())
+                                    Text(
+                                        "Search mail",
+                                        Modifier.align(Alignment.Center),
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                field()
+                            }
+                            if (model.query.isNotEmpty())
+                                Tool(Icons.Default.Close, "Clear search") { clearSearch() }
+                        }
                     },
-                    trailingIcon =
-                        if (model.query.isEmpty()) null
-                        else {
-                            { Tool(Icons.Default.Close, "Clear search") { clearSearch() } }
-                        },
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = surface,
-                            unfocusedContainerColor = surface,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
                 )
                 Box {
                     Tool(Icons.Default.Settings, "Settings", enabled) {
@@ -372,7 +373,11 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                 }
             }
             HorizontalDivider()
-            PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = ::refresh) {
+            PullToRefreshBox(
+                isRefreshing = model.refreshing,
+                onRefresh = ::refresh,
+                modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+            ) {
                 LazyColumn(
                     modifier =
                         Modifier.fillMaxSize().semantics {

@@ -103,19 +103,35 @@ class MainActivity : ComponentActivity() {
                         onPrimary = Color(0xff00382d),
                         background = Color(0xff111816),
                         surface = Color(0xff111816),
+                        surfaceContainerLow = Color(0xff1c2522),
                         onSurface = Color(0xffe6ece9),
                         onSurfaceVariant = Color(0xffaab9b2),
                     )
                 else
                     lightColorScheme(
-                        primary = Color(0xff12584b),
+                        primary = Color(0xff374151),
                         onPrimary = Color.White,
-                        background = Color(0xfffaf9f5),
-                        surface = Color(0xfffaf9f5),
-                        onSurface = Color(0xff182f2b),
-                        onSurfaceVariant = Color(0xff586762),
-                        outline = Color(0xff88928d),
-                        outlineVariant = Color(0xffdbdfd9),
+                        primaryContainer = Color(0xffdce2eb),
+                        onPrimaryContainer = Color(0xff202733),
+                        secondary = Color(0xff4b5563),
+                        secondaryContainer = Color(0xffd9dee6),
+                        onSecondaryContainer = Color(0xff1f2630),
+                        background = Color(0xffeff0f4),
+                        onBackground = Color(0xff202124),
+                        surface = Color.White,
+                        onSurface = Color(0xff202124),
+                        surfaceVariant = Color(0xffe6e8ed),
+                        onSurfaceVariant = Color(0xff555960),
+                        surfaceContainerLowest = Color.White,
+                        surfaceContainerLow = Color.White,
+                        surfaceContainer = Color.White,
+                        surfaceContainerHigh = Color.White,
+                        surfaceContainerHighest = Color(0xffe6e8ed),
+                        surfaceTint = Color.Transparent,
+                        inverseSurface = Color(0xff303238),
+                        inverseOnSurface = Color.White,
+                        outline = Color(0xff747880),
+                        outlineVariant = Color(0xffd4d7de),
                     )
             MaterialTheme(colorScheme = scheme) { Brev(model) }
         }
@@ -154,7 +170,13 @@ internal fun Brev(model: MailModel) {
             model.notice = null
         }
     }
-    Surface(Modifier.fillMaxSize()) {
+    val mailbox = !model.adding && model.accounts.isNotEmpty() && draft == null && message == null
+    Surface(
+        Modifier.fillMaxSize(),
+        color =
+            if (mailbox) MaterialTheme.colorScheme.background
+            else MaterialTheme.colorScheme.surface,
+    ) {
         Column(Modifier.safeDrawingPadding().imePadding()) {
             if (model.busy && !model.refreshing)
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
