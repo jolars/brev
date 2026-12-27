@@ -692,12 +692,13 @@ fun Reader(model: MailModel, letter: Letter) {
             }
         }
         val colors = MaterialTheme.colorScheme
+        val actionContent = if (dark) colors.onSurface else colors.inverseOnSurface
         val enabled = !model.busy
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = actionInset),
             shape = CircleShape,
-            color = colors.inverseSurface,
-            contentColor = colors.inverseOnSurface,
+            color = if (dark) colors.surfaceContainerHighest else colors.inverseSurface,
+            contentColor = actionContent,
             shadowElevation = 6.dp,
         ) {
             Row(
@@ -716,8 +717,7 @@ fun Reader(model: MailModel, letter: Letter) {
                 TextButton(
                     onClick = { model.replyAll(letter) },
                     enabled = enabled,
-                    colors =
-                        ButtonDefaults.textButtonColors(contentColor = colors.inverseOnSurface),
+                    colors = ButtonDefaults.textButtonColors(contentColor = actionContent),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(painterResource(R.drawable.reply_all), null)

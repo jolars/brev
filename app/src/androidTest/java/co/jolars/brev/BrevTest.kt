@@ -584,7 +584,11 @@ class BrevTest {
         assertLightForeground(ui.onNodeWithText("Conference notes"))
         assertLightForeground(ui.onNodeWithText("Rita"))
         assertLightForeground(ui.onNodeWithContentDescription("Archive"))
-        ui.onNodeWithText("Reply all").assertIsDisplayed()
+        val replyAll = ui.onNodeWithText("Reply all").assertIsDisplayed()
+        assertLightForeground(replyAll)
+        val button = replyAll.captureToImage().toPixelMap()
+        // Sample the padding above the label, inside the floating bar.
+        assertTrue(button[button.width / 2, button.height / 8].luminance() < 0.15f)
         ui.onNodeWithContentDescription("Forward").assertIsDisplayed()
         ui.onNodeWithContentDescription("Reply").performClick()
         ui.onNodeWithText("team@example.org").assertExists()
