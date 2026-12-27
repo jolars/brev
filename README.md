@@ -13,9 +13,10 @@ covers the sender, subject, and account of messages saved for the current
 folder.
 
 Brev displays HTML when available. Open the three-dot menu in the top right of a
-message and choose **Plain text** or **Show HTML** to switch versions. Brev
-blocks remote images by default. **Show images** allows HTTPS images until you
-close the message.
+message and choose **Plain text** or **Show HTML** to switch versions. In dark
+mode, choose **Original colors** to see the sender’s colors or **Use dark
+colors** to switch back. Brev blocks remote images by default. **Show images**
+allows HTTPS images until you close the message.
 
 To load images automatically, choose **Always show images from this sender** in
 the three-dot menu. This applies only to that sender address in the receiving

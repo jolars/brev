@@ -2,6 +2,7 @@ package co.jolars.brev
 
 import android.content.Intent
 import android.webkit.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -69,14 +70,35 @@ private val mailTags =
         .addProtocols("img", "src", "https", "data")
         .addProtocols(":all", "background", "https", "data")
 
+// Apply the reader palette to the document itself. A WebView background alone
+// cannot cover white table cells, legacy bgcolor attributes or inline text colors.
+private const val darkReaderStyle =
+    """
+<meta name="color-scheme" content="dark">
+<style>
+html:root,html body {color-scheme:dark;background-color:#101115!important;color:#e5e6eb!important}
+body {font:15px/1.5 sans-serif}
+html body * {background-color:transparent!important;color:inherit!important;border-color:#444751!important}
+html body a[href],html body a[href] * {color:#aecbfa!important}
+html body a[href] {text-decoration:underline;text-underline-offset:2px}
+html body small,html body footer,html body blockquote,html body [class~="footer"],
+html body [style*="color:#666" i],html body [style*="color: #666" i],
+html body [style*="color:#777" i],html body [style*="color: #777" i] {color:#b6b9c3!important}
+html body pre,html body code {background-color:#24262e!important;color:#e1e6f4!important}
+html body pre {white-space:pre-wrap}
+html body blockquote {margin-inline:0;padding-inline-start:12px;border-inline-start:3px solid #444751}
+</style>
+"""
+
 internal class MailHtml private constructor(private val markup: String, val remoteImages: Boolean) {
-    fun document(images: Boolean): String {
+    fun document(images: Boolean, dark: Boolean = false): String {
         val sources = if (images) "data: https:" else "data:"
         return """<!doctype html><html><head>
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $sources; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
         <meta name="referrer" content="no-referrer">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>body{margin:0;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>
+        ${if(dark)darkReaderStyle else ""}
         </head><body>$markup</body></html>"""
     }
 
@@ -133,6 +155,7 @@ internal suspend fun MessageBody.prepareReader(): ReaderBody {
 }
 
 internal class MessageDisplay(val trusted: Boolean = false) {
+    var originalColors by mutableStateOf(false)
     var plain by mutableStateOf(false)
     var images by mutableStateOf(trusted)
     var failed by mutableStateOf(false)
@@ -158,6 +181,17 @@ internal fun MessageFormatMenu(
                     state.plain = !state.plain
                 },
             )
+            if (isSystemInDarkTheme() && !state.plain) {
+                DropdownMenuItem(
+                    text = {
+                        Text(if (state.originalColors) "Use dark colors" else "Original colors")
+                    },
+                    onClick = {
+                        expanded = false
+                        state.originalColors = !state.originalColors
+                    },
+                )
+            }
             if (sender != null && !state.plain && (content.display.remoteImages || state.trusted)) {
                 DropdownMenuItem(
                     enabled = enabled,
@@ -187,7 +221,8 @@ internal fun MessageFormatMenu(
 @Composable
 internal fun MessageImageBanner(content: ReaderBody?, state: MessageDisplay) {
     if (content?.display?.remoteImages != true || state.images || state.plain || state.failed) {
-        HorizontalDivider(Modifier.padding(vertical = 20.dp))
+        if (isSystemInDarkTheme()) Spacer(Modifier.height(20.dp))
+        else HorizontalDivider(Modifier.padding(vertical = 20.dp))
         return
     }
     Surface(
@@ -222,7 +257,7 @@ internal fun MessageContent(
     content: ReaderBody,
     state: MessageDisplay,
     render: @Composable (MailHtml, Boolean, () -> Unit) -> Unit = { html, images, fail ->
-        HtmlView(html, images, fail)
+        HtmlView(html, images, isSystemInDarkTheme() && !state.originalColors, fail)
     },
 ) {
     val display = content.display
@@ -230,13 +265,13 @@ internal fun MessageContent(
         Text(content.message.text, fontSize = 17.sp, lineHeight = 26.sp)
         return
     }
-    key(state, state.images, display) {
+    key(state, state.images, display, state.originalColors, isSystemInDarkTheme()) {
         render(display, state.images) { state.failed = true }
     }
 }
 
 @Composable
-private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {
+private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: () -> Unit) {
     val viewContext = androidx.compose.ui.platform.LocalContext.current
     val web = remember { runCatching { WebView(viewContext) }.getOrNull() }
     if (web == null) {
@@ -247,6 +282,9 @@ private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {
             factory = {
                 // Hide the WebView's blank initial frame, especially in dark mode.
                 web.alpha = 0f
+                web.setBackgroundColor(
+                    if (dark) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE
+                )
                 web.settings.apply {
                     javaScriptEnabled = false
                     allowContentAccess = false
@@ -309,7 +347,7 @@ private fun HtmlView(display: MailHtml, images: Boolean, fail: () -> Unit) {
                         }
                     }
                 val data =
-                    Base64.getEncoder().encodeToString(display.document(images).toByteArray())
+                    Base64.getEncoder().encodeToString(display.document(images, dark).toByteArray())
                 web.loadData(data, "text/html; charset=utf-8", "base64")
                 web
             },

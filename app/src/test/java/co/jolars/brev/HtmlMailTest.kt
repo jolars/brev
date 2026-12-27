@@ -20,6 +20,28 @@ class HtmlMailTest {
     }
 
     @Test
+    fun darkReaderKeepsTheOriginalAndImagePolicy() {
+        val mail =
+            MailHtml.prepare(
+                """<body bgcolor="white"><table><tr><td style="color:#111;background:#fff">Note <a href="https://example.org">Open</a></td></tr></table><img src="https://example.org/pixel"></body>"""
+            )!!
+        val original = Jsoup.parse(mail.document(false))
+        val dark = Jsoup.parse(mail.document(false, dark = true))
+        assertEquals(original.body().html(), dark.body().html())
+        assertEquals("dark", dark.selectFirst("meta[name=color-scheme]")!!.attr("content"))
+        assertTrue(dark.select("style").any { it.data().contains("#101115") })
+        assertFalse(original.html().contains("#101115"))
+        assertEquals(
+            original.selectFirst("meta[http-equiv]")!!.attr("content"),
+            dark.selectFirst("meta[http-equiv]")!!.attr("content"),
+        )
+        assertTrue(
+            dark.selectFirst("meta[http-equiv]")!!.attr("content").contains("img-src data:;")
+        )
+        assertTrue(mail.document(true, dark = true).contains("img-src data: https:;"))
+    }
+
+    @Test
     fun preservesLayoutsAndAllowsOnlyImagesAfterConsent() {
         val mail =
             MailHtml.prepare(

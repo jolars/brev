@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -566,7 +568,51 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
 }
 
 @Composable
+private fun DarkSenderHeader(letter: Letter) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(42.dp).background(Color(0xffc2c7d2), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                letter.sender
+                    .trim()
+                    .let { it.substring(0, it.offsetByCodePoints(0, 1)) }
+                    .uppercase(),
+                fontSize = 19.sp,
+                color = Color(0xff232630),
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
+                    Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                )
+                Text(
+                    date(letter.time, true),
+                    Modifier.padding(start = 8.dp),
+                    fontSize = 12.sp,
+                    color = Color(0xffb6b9c3),
+                )
+            }
+            if (letter.name.isNotBlank())
+                Text(
+                    letter.address,
+                    color = Color(0xffb6b9c3),
+                    fontSize = 14.sp,
+                )
+        }
+    }
+}
+
+@Composable
 fun Reader(model: MailModel, letter: Letter) {
+    val dark = isSystemInDarkTheme()
     val trusted = model.imageTrust.allows(letter)
     val display = remember(letter.key, trusted) { MessageDisplay(trusted) }
     val back = {
@@ -598,41 +644,58 @@ fun Reader(model: MailModel, letter: Letter) {
             model.trustImages(letter.owner, sender, allow)
         }
     }
-    HorizontalDivider()
+    if (!dark) HorizontalDivider()
     val actionInset = if (model.undoable == null) 16.dp else 84.dp
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = actionInset + 84.dp)
+                .padding(horizontal = if (dark) 8.dp else 20.dp)
+                .padding(top = if (dark) 12.dp else 20.dp, bottom = actionInset + 84.dp)
         ) {
             SelectionContainer {
-                Column {
-                    Text(
-                        letter.title,
-                        fontSize = 25.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
-                        Modifier.padding(top = 22.dp),
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
-                    Text(
-                        date(letter.time, true),
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val message = model.body
-                    MessageImageBanner(message, display)
-                    message?.message?.invitation?.let { InvitationCard(model, letter, it) }
-                    if (message != null) MessageContent(message, display)
-                    else if (!model.busy) Text("Message unavailable", fontSize = 17.sp)
-                }
+                Text(
+                    letter.title,
+                    modifier =
+                        if (dark) Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp)
+                        else Modifier,
+                    fontSize = if (dark) 22.sp else 25.sp,
+                    lineHeight = if (dark) 30.sp else 32.sp,
+                    fontWeight = if (dark) FontWeight.Normal else FontWeight.SemiBold,
+                )
             }
-            model.body?.message?.let { MessageFiles(model, letter, it) }
+            Column(
+                if (dark)
+                    Modifier.fillMaxWidth()
+                        .background(Color(0xff101115), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
+                else Modifier
+            ) {
+                SelectionContainer {
+                    Column {
+                        if (dark) DarkSenderHeader(letter)
+                        else {
+                            Text(
+                                (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
+                                Modifier.padding(top = 22.dp),
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
+                            Text(
+                                date(letter.time, true),
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        val message = model.body
+                        MessageImageBanner(message, display)
+                        message?.message?.invitation?.let { InvitationCard(model, letter, it) }
+                        if (message != null) MessageContent(message, display)
+                        else if (!model.busy) Text("Message unavailable", fontSize = 17.sp)
+                    }
+                }
+                model.body?.message?.let { MessageFiles(model, letter, it) }
+            }
         }
         val colors = MaterialTheme.colorScheme
         val enabled = !model.busy
