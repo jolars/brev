@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.7.0](https://github.com/jolars/brev/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+### Features
+
+- offer undo in a bottom snackbar for archive and delete ([`e2701d1`](https://github.com/jolars/brev/commit/e2701d1a80ee40abce53f38562922a6bf4da2b83))
+- use a light gray mailbox header and a shorter white search bar ([`3273696`](https://github.com/jolars/brev/commit/327369643b22937bbdca7e8b4b8f924467313160))
+- show calendar invitations and send RSVP responses ([`1c8b312`](https://github.com/jolars/brev/commit/1c8b31213fa250c44ca2b1a7d7b63e9bbe1ca14a))
+- send attachments and fetch message parts on demand ([`c67619f`](https://github.com/jolars/brev/commit/c67619fe2bc15cd105a5fc639af171c9a1b28e44))
+- suggest recipients from Android contacts and recent mail ([`253bfb5`](https://github.com/jolars/brev/commit/253bfb562d8dc406d3fa267c8416bb64f7e758c9))
+
+### Bug Fixes
+
+- prioritize scrolling over mailbox swipe actions ([`c8ecef2`](https://github.com/jolars/brev/commit/c8ecef2ef85fe3420f363b46220049df5faccb60))
+
+### Performance Improvements
+
+- apply archive and delete gestures immediately ([`2054968`](https://github.com/jolars/brev/commit/20549684875a65c731392ace086a7edf2a5f07b7))
+
 ## [0.6.0](https://github.com/jolars/brev/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 ### Features

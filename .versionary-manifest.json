@@ -1,18 +1,18 @@
 {
   "manifest-version": 1,
-  "baseline-sha": "a25408a17641874afcfe39fe14e7e758617c7e59",
+  "baseline-sha": "e2701d1a80ee40abce53f38562922a6bf4da2b83",
   "release-targets": [
     {
       "path": ".",
-      "version": "0.6.0",
-      "tag": "v0.6.0"
+      "version": "0.7.0",
+      "tag": "v0.7.0"
     }
   ],
   "pending-release-targets": [
     {
       "path": ".",
-      "version": "0.6.0",
-      "tag": "v0.6.0"
+      "version": "0.7.0",
+      "tag": "v0.7.0"
     }
   ]
 }
