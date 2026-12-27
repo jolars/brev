@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/jolars/brev/compare/v0.10.1...v0.10.2) (2026-12-27)
+
+### Bug Fixes
+
+- extend message dividers across the full list width ([`4031ae1`](https://github.com/jolars/brev/commit/4031ae183ead6480edd05102d1974b3e4fae542a))
+- soften the floating reply bar in dark mode ([`ecc4c8e`](https://github.com/jolars/brev/commit/ecc4c8e68ed3e6faa09eb4dae231882af74476f0))
+
 ## [0.10.1](https://github.com/jolars/brev/compare/v0.10.0...v0.10.1) (2026-12-27)
 
 ### Bug Fixes
