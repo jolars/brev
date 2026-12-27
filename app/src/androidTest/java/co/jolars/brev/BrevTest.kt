@@ -2,10 +2,12 @@ package co.jolars.brev
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -15,6 +17,111 @@ import org.junit.Test
 class BrevTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun swipesMoveMessagesOnlyAfterSuccessfulRequests() {
+        val store = AccountStore(app, "swipe-test")
+        store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
+        val settings = app.getSharedPreferences("swipe-test", 0)
+        settings.edit().clear().apply()
+        val moves = CopyOnWriteArrayList<String>()
+        val model = ui.runOnUiThread {
+            MailModel(app, store, settings) { _, _, request ->
+                val op = request.getString("op")
+                if (op == "list") {
+                    val folder = request.getString("folder")
+                    JSONObject(
+                        """{"before":0,"messages":[{"uid":7,"validity":2,"subject":"$folder message","seen":false}]}"""
+                    )
+                } else {
+                    val id = request.getJSONObject("id")
+                    moves.add("$op ${id.getString("folder")} ${id.getLong("uid")}")
+                    if (moves.size == 1) throw MailFailure("Move failed")
+                    JSONObject()
+                }
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        fun waitFor(label: String) {
+            ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        }
+        waitFor("Inbox message")
+        val inbox = ui.onNodeWithText("Inbox message")
+        inbox.performTouchInput { swipe(center, center + Offset(width * 0.15f, 0f)) }
+        inbox.performTouchInput {
+            down(centerLeft)
+            moveTo(centerRight)
+            cancel()
+        }
+        ui.runOnIdle { assertTrue(moves.isEmpty()) }
+        inbox.performTouchInput { swipeLeft() }
+        waitFor("Move failed")
+        inbox.assertIsDisplayed().performTouchInput { swipeLeft() }
+        waitFor("Moved to Trash")
+        inbox.assertDoesNotExist()
+        ui.onNodeWithText("Trash").performScrollTo().performClick()
+        waitFor("Trash message")
+        val trash = ui.onNodeWithText("Trash message")
+        trash.performTouchInput { swipeLeft() }
+        ui.runOnIdle { assertEquals(2, moves.size) }
+        trash.performTouchInput { swipeRight() }
+        waitFor("Archived")
+        trash.assertDoesNotExist()
+        assertEquals(listOf("delete Inbox 7", "delete Inbox 7", "archive Trash 7"), moves)
+        store.save(emptyList())
+    }
+
+    @Test
+    fun changedSwipeSettingsPersistAndControlBothDirections() {
+        val store = AccountStore(app, "settings-test")
+        store.save(listOf(Account(Provider.Fastmail, "ada@example.org", "ada@example.org", "fake")))
+        val settings = app.getSharedPreferences("settings-test", 0)
+        settings.edit().clear().apply()
+        val moves = CopyOnWriteArrayList<String>()
+        fun createModel() = ui.runOnUiThread {
+            MailModel(app, store, settings) { _, _, request ->
+                val op = request.getString("op")
+                if (op == "list") {
+                    JSONObject(
+                        """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"One","seen":true},{"uid":2,"validity":2,"subject":"Two","seen":true}]}"""
+                    )
+                } else {
+                    moves.add(op)
+                    JSONObject()
+                }
+            }
+        }
+        val model = createModel()
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Mailboxes").performClick()
+        ui.onNodeWithText("Swipe gestures").performScrollTo().performClick()
+        val option = isSelectable() and hasAnyAncestor(isDialog())
+        ui.onAllNodes(hasText("Archive") and option)[0].performScrollTo().performClick()
+        ui.onAllNodes(hasText("Delete") and option)[1].performScrollTo().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.runOnIdle {
+            assertEquals(SwipeSettings(SwipeAction.Archive, SwipeAction.Delete), model.swipes)
+        }
+        val restored = createModel()
+        ui.runOnIdle { assertEquals(model.swipes, restored.swipes) }
+        ui.onNodeWithText("ada@example.org").performClick()
+        ui.waitUntil(5000) {
+            !model.busy && ui.onAllNodesWithText("Swipe gestures").fetchSemanticsNodes().isEmpty()
+        }
+        ui.onNodeWithText("One").performTouchInput { swipeLeft() }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isEmpty() }
+        ui.runOnIdle { model.setSwipeSettings(model.swipes.copy(right = SwipeAction.None)) }
+        ui.onNodeWithText("Two").performTouchInput { swipeRight() }
+        ui.runOnIdle {
+            assertEquals(listOf("archive"), moves)
+            model.setSwipeSettings(restored.swipes)
+        }
+        ui.onNodeWithText("Two").performTouchInput { swipeRight() }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Two").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("archive", "delete"), moves)
+        store.save(emptyList())
+    }
 
     @Test
     fun pullToRefreshWorksInEmptyAndPopulatedFolders() {

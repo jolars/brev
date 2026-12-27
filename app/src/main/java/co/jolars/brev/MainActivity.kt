@@ -94,7 +94,7 @@ internal fun Brev(model: MailModel) {
     val notice = model.notice
     val listState = key(model.folder, model.selected, model.query) { rememberLazyListState() }
     LaunchedEffect(notice) {
-        if (notice == "Sent" || notice == "Archived") {
+        if (notice == "Sent" || notice == "Archived" || notice == "Moved to Trash") {
             delay(2200)
             model.notice = null
         }

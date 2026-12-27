@@ -1,8 +1,11 @@
 package co.jolars.brev
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import androidx.compose.runtime.*
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -15,15 +18,39 @@ class MailModel
 internal constructor(
     application: Application,
     private val store: AccountStore,
+    private val preferences: SharedPreferences =
+        application.getSharedPreferences("swipes", Context.MODE_PRIVATE),
     private val execute: (Account, String, JSONObject) -> JSONObject,
 ) : AndroidViewModel(application) {
     constructor(
         application: Application
-    ) : this(application, AccountStore(application), MailEngine::execute)
+    ) : this(application, AccountStore(application), execute = MailEngine::execute)
 
     private val service = lazy { AuthorizationService(application) }
     private val auth by service
     private var pending: Pair<String, String?>? = null
+
+    private fun savedAction(key: String, fallback: SwipeAction): SwipeAction {
+        val name = preferences.getString(key, null)
+        return SwipeAction.entries.find { it.name == name } ?: fallback
+    }
+
+    var swipes by
+        mutableStateOf(
+            SwipeSettings().let {
+                SwipeSettings(savedAction("left", it.left), savedAction("right", it.right))
+            }
+        )
+        private set
+
+    fun setSwipeSettings(settings: SwipeSettings) {
+        preferences.edit {
+            putString("left", settings.left.name)
+            putString("right", settings.right.name)
+        }
+        swipes = settings
+    }
+
     var accounts by mutableStateOf(emptyList<Account>())
         private set
 
@@ -233,12 +260,13 @@ internal constructor(
 
     fun toggle(letter: Letter) = work { mark(letter, !letter.seen) }
 
-    fun archive(letter: Letter) = work {
-        call(account(letter.owner), letter.request("archive"))
+    fun move(letter: Letter, action: SwipeAction) = work {
+        if (!action.availableIn(letter.folder)) return@work
+        call(account(letter.owner), letter.request(action.name.lowercase()))
         letters = letters.filterNot { it.key == letter.key }
         opened = null
         body = null
-        notice = "Archived"
+        notice = if (action == SwipeAction.Archive) "Archived" else "Moved to Trash"
     }
 
     fun send(message: Draft) = work {

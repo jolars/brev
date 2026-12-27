@@ -51,6 +51,7 @@ private fun date(time: Long, full: Boolean = false): String {
 @Composable
 private fun Accounts(model: MailModel, close: () -> Unit) {
     var removing by remember { mutableStateOf<Account?>(null) }
+    var gestures by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
             Heading("Mailboxes")
@@ -92,8 +93,12 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                 Icon(Icons.Default.Add, null)
                 Text("Add account")
             }
+            TextButton({ gestures = true }) {
+                Text("Swipe gestures")
+            }
             Spacer(Modifier.height(20.dp))
         }
+        if (gestures) SwipeDialog(model) { gestures = false }
         removing?.let { account ->
             AlertDialog(
                 onDismissRequest = { removing = null },
@@ -180,7 +185,7 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                 }
             }
             Row(
-                Modifier.padding(horizontal = 18.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Folder.entries.forEach { folder ->
@@ -219,58 +224,62 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                             )
                         }
                     items(rows, key = { it.key }) { letter ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clickable(enabled) { model.open(letter) }
-                                .padding(vertical = 15.dp)
-                                .padding(end = 18.dp)
-                        ) {
-                            Box(
-                                Modifier.width(20.dp).padding(top = 8.dp),
-                                contentAlignment = Alignment.Center,
+                        SwipeRow(model, letter) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable(enabled) { model.open(letter) }
+                                    .padding(vertical = 15.dp)
+                                    .padding(end = 18.dp)
                             ) {
-                                if (!letter.seen)
-                                    Box(
-                                        Modifier.size(7.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.primary,
-                                                CircleShape,
-                                            )
-                                    )
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        letter.sender,
-                                        Modifier.weight(1f).padding(end = 8.dp),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontSize = 16.sp,
-                                        fontWeight =
-                                            if (letter.seen) FontWeight.Normal else FontWeight.Bold,
-                                    )
-                                    Text(
-                                        date(letter.time),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 13.sp,
-                                    )
+                                Box(
+                                    Modifier.width(20.dp).padding(top = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!letter.seen)
+                                        Box(
+                                            Modifier.size(7.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary,
+                                                    CircleShape,
+                                                )
+                                        )
                                 }
-                                Text(
-                                    letter.title,
-                                    Modifier.padding(top = 3.dp),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 21.sp,
-                                    color =
-                                        if (letter.seen) MaterialTheme.colorScheme.onSurfaceVariant
-                                        else MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (model.selected == null && model.accounts.size > 1)
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            letter.sender,
+                                            Modifier.weight(1f).padding(end = 8.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 16.sp,
+                                            fontWeight =
+                                                if (letter.seen) FontWeight.Normal
+                                                else FontWeight.Bold,
+                                        )
+                                        Text(
+                                            date(letter.time),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
                                     Text(
-                                        letter.owner,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontSize = 12.sp,
+                                        letter.title,
+                                        Modifier.padding(top = 3.dp),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 21.sp,
+                                        color =
+                                            if (letter.seen)
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            else MaterialTheme.colorScheme.onSurface,
                                     )
+                                    if (model.selected == null && model.accounts.size > 1)
+                                        Text(
+                                            letter.owner,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 12.sp,
+                                        )
+                                }
                             }
                         }
                         HorizontalDivider(Modifier.padding(start = 20.dp))
@@ -316,8 +325,15 @@ fun Reader(model: MailModel, letter: Letter) {
         TextButton({ model.toggle(letter) }, enabled = !model.busy) {
             Text(if (letter.seen) "Mark unread" else "Mark read")
         }
-        if (letter.folder == Folder.Inbox) {
-            TextButton({ model.archive(letter) }, enabled = !model.busy) { Text("Archive") }
+        if (SwipeAction.Archive.availableIn(letter.folder)) {
+            TextButton({ model.move(letter, SwipeAction.Archive) }, enabled = !model.busy) {
+                Text("Archive")
+            }
+        }
+        if (SwipeAction.Delete.availableIn(letter.folder)) {
+            Tool(Icons.Default.Delete, "Delete", !model.busy) {
+                model.move(letter, SwipeAction.Delete)
+            }
         }
     }
     HorizontalDivider()

@@ -7,6 +7,28 @@ import org.junit.Test
 
 class MailTest {
     @Test
+    fun swipesRespectDirectionAndFolder() {
+        val defaults = SwipeSettings()
+        for (folder in Folder.entries) {
+            val left = if (folder == Folder.Trash) null else SwipeAction.Delete
+            val right =
+                if (folder == Folder.Inbox || folder == Folder.Trash) SwipeAction.Archive else null
+            assertEquals(left, defaults.action(folder, -1f))
+            assertEquals(right, defaults.action(folder, 1f))
+            assertNull(defaults.action(folder, 0f))
+            val reversed = SwipeSettings(defaults.right, defaults.left)
+            assertEquals(right, reversed.action(folder, -1f))
+            assertEquals(left, reversed.action(folder, 1f))
+        }
+        val disabled = SwipeSettings(SwipeAction.None, SwipeAction.None)
+        assertNull(disabled.action(Folder.Inbox, -1f))
+        assertNull(disabled.action(Folder.Inbox, 1f))
+        val archive = SwipeSettings(left = SwipeAction.Archive)
+        assertEquals(SwipeAction.Archive, archive.action(Folder.Inbox, -1f))
+        assertEquals(SwipeAction.Archive, archive.action(Folder.Inbox, 1f))
+    }
+
+    @Test
     fun outlookRedirectHasTheRegisteredSchemeHostAndPath() {
         val uri = URI(OUTLOOK_REDIRECT_URI)
         val suffix = if (BuildConfig.BUILD_TYPE == "debug") ".debug" else ""

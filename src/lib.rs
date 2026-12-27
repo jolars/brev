@@ -35,6 +35,7 @@ enum Folder {
     Inbox,
     Archive,
     Sent,
+    Trash,
 }
 
 impl Provider {
@@ -46,6 +47,9 @@ impl Provider {
             (Self::Ku, Folder::Sent) => "Sent Items",
             (_, Folder::Sent) => "Sent",
             (_, Folder::Archive) => "Archive",
+            (Self::Gmail, Folder::Trash) => "[Gmail]/Trash",
+            (Self::Ku | Self::Outlook, Folder::Trash) => "Deleted Items",
+            (_, Folder::Trash) => "Trash",
         }
     }
 }
@@ -73,6 +77,9 @@ enum Action {
         seen: bool,
     },
     Archive {
+        id: MessageId,
+    },
+    Delete {
         id: MessageId,
     },
     Send {
@@ -141,6 +148,40 @@ mod tests {
         assert_eq!(Provider::Ku.folder(Folder::Sent), "Sent Items");
         assert_eq!(Provider::Gmail.folder(Folder::Archive), "[Gmail]/All Mail");
         assert_eq!(Provider::Fastmail.folder(Folder::Sent), "Sent");
+        assert_eq!(Provider::Gmail.folder(Folder::Trash), "[Gmail]/Trash");
+        assert_eq!(Provider::Ku.folder(Folder::Trash), "Deleted Items");
+        assert_eq!(Provider::Outlook.folder(Folder::Trash), "Deleted Items");
+        assert_eq!(Provider::Posteo.folder(Folder::Trash), "Trash");
+        assert_eq!(Provider::Fastmail.folder(Folder::Trash), "Trash");
+    }
+
+    #[test]
+    fn move_requests_include_the_source_folder() {
+        let parse = |op, folder| {
+            serde_json::from_value::<Action>(json!({
+                "op": op, "id": {"folder": folder, "uid": 12, "validity": 8}
+            }))
+            .unwrap()
+        };
+        assert!(matches!(
+            parse("delete", "Sent"),
+            Action::Delete {
+                id: MessageId {
+                    folder: Folder::Sent,
+                    uid: 12,
+                    validity: 8
+                }
+            }
+        ));
+        assert!(matches!(
+            parse("archive", "Trash"),
+            Action::Archive {
+                id: MessageId {
+                    folder: Folder::Trash,
+                    ..
+                }
+            }
+        ));
     }
     #[test]
     fn reject_invalid_input_before_login() {

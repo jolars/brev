@@ -9,6 +9,11 @@ at the top of the message list to check for mail. Load older messages at the end
 of the list. Search covers the headers already loaded. The reader displays plain
 text, including text extracted from HTML, and never loads remote images.
 
+Swipe left on a message to move it to Trash or right to archive it. You can
+archive messages from Inbox and Trash. To change either gesture or turn it off,
+open **Mailboxes** and select **Swipe gestures**. Your choices apply to all
+accounts.
+
 ## Add an account
 
 Choose a provider on first launch. To add another, open **Mailboxes** and select
@@ -43,8 +48,8 @@ Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 This first version supports one recipient per message. It can read messages up
 to 8 MiB including attachments. It has no attachment viewer, background sync,
 notifications, or offline mailbox. Unsent drafts live in memory and can be lost
-if Android stops the app. Archiving requires IMAP MOVE and an existing
-destination folder.
+if Android stops the app. Archiving and deleting require IMAP MOVE and an
+existing destination folder.
 
 ## Install and update
 

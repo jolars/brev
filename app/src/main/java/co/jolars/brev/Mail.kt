@@ -15,6 +15,32 @@ enum class Folder {
     Inbox,
     Archive,
     Sent,
+    Trash,
+}
+
+enum class SwipeAction {
+    Archive,
+    Delete,
+    None;
+
+    fun availableIn(folder: Folder) =
+        when (this) {
+            Archive -> folder == Folder.Inbox || folder == Folder.Trash
+            Delete -> folder != Folder.Trash
+            None -> false
+        }
+}
+
+data class SwipeSettings(
+    val left: SwipeAction = SwipeAction.Delete,
+    val right: SwipeAction = SwipeAction.Archive,
+) {
+    fun action(folder: Folder, offset: Float): SwipeAction? =
+        when {
+            offset < 0 -> left
+            offset > 0 -> right
+            else -> null
+        }?.takeIf { it.availableIn(folder) }
 }
 
 class Account(val provider: Provider, val address: String, val login: String, val secret: String) {

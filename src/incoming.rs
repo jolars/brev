@@ -1,5 +1,8 @@
 use crate::{Account, Action, Folder, MessageId, Provider, Result};
-use imap::{Client, Session, types::Flag};
+use imap::{
+    Client, Session,
+    types::{Flag, NameAttribute},
+};
 use mail_parser::MessageParser;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde_json::{Value, json};
@@ -85,9 +88,25 @@ fn summary(header: &[u8], sent: bool) -> Value {
     })
 }
 
+fn is_trash(attributes: &[NameAttribute<'_>]) -> bool {
+    !attributes.contains(&NameAttribute::NoSelect)
+        && attributes.iter().any(|attr| matches!(attr, NameAttribute::Custom(role) if role.eq_ignore_ascii_case(r"\Trash")))
+}
+
+fn folder_name(session: &mut Mailbox, provider: Provider, folder: Folder) -> String {
+    if folder == Folder::Trash
+        && let Ok(names) = session.list(None, Some("*"))
+        && let Some(trash) = names.iter().find(|name| is_trash(name.attributes()))
+    {
+        return trash.name().to_owned();
+    }
+    provider.folder(folder).to_owned()
+}
+
 fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) -> Result<Value> {
+    let name = folder_name(session, provider, folder);
     let selected = session
-        .examine(provider.folder(folder))
+        .examine(name)
         .map_err(|_| "Cannot open this folder.")?;
     let end = if before == 0 {
         selected.exists
@@ -127,7 +146,7 @@ fn select(
     id: &MessageId,
     write: bool,
 ) -> Result<String> {
-    let name = provider.folder(id.folder);
+    let name = folder_name(session, provider, id.folder);
     let selected = if write {
         session.select(name)
     } else {
@@ -138,6 +157,32 @@ fn select(
         return Err(REFRESH);
     }
     Ok(id.uid.to_string())
+}
+
+fn can_move(source: Folder, destination: Folder) -> bool {
+    match destination {
+        Folder::Archive => matches!(source, Folder::Inbox | Folder::Trash),
+        Folder::Trash => source != Folder::Trash,
+        _ => false,
+    }
+}
+
+fn move_message(
+    session: &mut Mailbox,
+    provider: Provider,
+    id: &MessageId,
+    destination: Folder,
+) -> Result<Value> {
+    if !can_move(id.folder, destination) {
+        return Err("Cannot move this message to that folder.");
+    }
+    let name = folder_name(session, provider, destination);
+    let uid = select(session, provider, id, true)?;
+    session.uid_mv(uid, name).map_err(|_| match destination {
+        Folder::Trash => "Could not move the message to Trash.",
+        _ => "Archive is unavailable on this server.",
+    })?;
+    Ok(json!({}))
 }
 
 fn plain_text(bytes: &[u8]) -> Result<String> {
@@ -181,15 +226,9 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
             Ok(json!({}))
         }
         Action::Archive { id } => {
-            if id.folder != Folder::Inbox {
-                return Err("Only inbox messages can be archived.");
-            }
-            let uid = select(&mut session, account.provider, &id, true)?;
-            session
-                .uid_mv(uid, account.provider.folder(Folder::Archive))
-                .map_err(|_| "Archive is unavailable on this server.")?;
-            Ok(json!({}))
+            move_message(&mut session, account.provider, &id, Folder::Archive)
         }
+        Action::Delete { id } => move_message(&mut session, account.provider, &id, Folder::Trash),
         Action::Send { .. } => unreachable!(),
     };
     let _ = session.logout();
@@ -208,6 +247,28 @@ pub(super) fn save_sent(account: &Account, mime: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trash_role_requires_a_selectable_folder() {
+        let role = NameAttribute::from(r"\TRASH");
+        assert!(is_trash(&[NameAttribute::Unmarked, role.clone()]));
+        assert!(!is_trash(&[NameAttribute::NoSelect, role]));
+        assert!(!is_trash(&[NameAttribute::from(r"\Archive")]));
+    }
+
+    #[test]
+    fn allowed_message_moves() {
+        use Folder::*;
+        for (source, archive, trash) in [
+            (Inbox, true, true),
+            (Archive, false, true),
+            (Sent, false, true),
+            (Trash, true, false),
+        ] {
+            assert_eq!(can_move(source, Archive), archive);
+            assert_eq!(can_move(source, Trash), trash);
+        }
+    }
+
     #[test]
     fn header_decoding_and_reply_identity() {
         let raw=b"From: Ada <a@example.org>\r\nTo: b@example.org\r\nReply-To: team@example.org\r\nSubject: =?utf-8?Q?H=C3=A4lsning?=\r\nMessage-ID: <xyz@a>\r\n\r\n";
