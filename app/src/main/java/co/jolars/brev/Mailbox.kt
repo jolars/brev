@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -286,7 +288,7 @@ private fun <T> IntervalMenu(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
+fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, inset: Dp) {
     var accounts by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var gestures by rememberSaveable { mutableStateOf(false) }
@@ -303,7 +305,6 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rows by remember(model, listState) { derivedStateOf { model.mailboxRows(exits.keys) } }
     val enabled = !model.busy
-    val owner = model.selected ?: model.accounts.first().key
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
     if (accounts) Accounts(model) { accounts = false }
     if (gestures) SwipeDialog(model) { gestures = false }
@@ -446,7 +447,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
                                     )
                         },
                     state = listState,
-                    contentPadding = PaddingValues(bottom = 104.dp),
+                    contentPadding = PaddingValues(bottom = inset + 16.dp),
                 ) {
                     if (rows.isEmpty() && enabled)
                         item {
@@ -548,17 +549,6 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { if (enabled) model.draft = Draft(owner) },
-            icon = { Icon(Icons.Default.Edit, null) },
-            text = { Text("Compose") },
-            modifier =
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(20.dp)
-                    .padding(bottom = if (model.undoable == null) 0.dp else 68.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        )
     }
 }
 
@@ -606,7 +596,7 @@ private fun DarkSenderHeader(letter: Letter) {
 }
 
 @Composable
-fun Reader(model: MailModel, letter: Letter) {
+fun Reader(model: MailModel, letter: Letter, inset: Dp) {
     val dark = isSystemInDarkTheme()
     val trusted = model.imageTrust.allows(letter)
     val display = remember(letter.key, trusted) { MessageDisplay(trusted) }
@@ -640,13 +630,12 @@ fun Reader(model: MailModel, letter: Letter) {
         }
     }
     if (!dark) HorizontalDivider()
-    val actionInset = if (model.undoable == null) 16.dp else 84.dp
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (dark) 8.dp else 20.dp)
-                .padding(top = if (dark) 12.dp else 20.dp, bottom = actionInset + 84.dp)
+                .padding(top = if (dark) 12.dp else 20.dp, bottom = inset + 16.dp)
         ) {
             SelectionContainer {
                 Text(
@@ -692,48 +681,92 @@ fun Reader(model: MailModel, letter: Letter) {
                 model.body?.message?.let { MessageFiles(model, letter, it) }
             }
         }
-        val colors = MaterialTheme.colorScheme
-        val actionContent = if (dark) colors.onSurface else colors.inverseOnSurface
-        val enabled = !model.busy
-        Surface(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = actionInset),
-            shape = CircleShape,
-            color = if (dark) colors.surfaceContainerHighest else colors.inverseSurface,
+    }
+}
+
+@Composable
+internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
+    val dark = isSystemInDarkTheme()
+    val colors = MaterialTheme.colorScheme
+    val actionContent = if (dark) colors.onSurface else colors.inverseOnSurface
+    val enabled = !model.busy
+    val buttonColors =
+        ButtonDefaults.textButtonColors(
             contentColor = actionContent,
-            shadowElevation = 6.dp,
+            disabledContentColor = actionContent.copy(alpha = 0.38f),
+        )
+    Surface(
+        modifier = Modifier.padding(16.dp),
+        shape = CircleShape,
+        color = if (dark) colors.surfaceContainerHighest else colors.inverseSurface,
+        contentColor = actionContent,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = { model.draft = Draft.replyTo(letter) },
-                    enabled =
-                        enabled &&
-                            (if (letter.folder == Folder.Sent) letter.address else letter.reply)
-                                .isNotBlank(),
-                ) {
-                    Icon(painterResource(R.drawable.reply), "Reply")
+            when {
+                draft != null -> {
+                    AttachButton(model)
+                    TextButton(
+                        onClick = { model.send(draft) },
+                        enabled =
+                            enabled &&
+                                draft.to.isNotBlank() &&
+                                (draft.body.isNotBlank() ||
+                                    draft.files.isNotEmpty() ||
+                                    draft.forwarded.isNotEmpty()),
+                        colors = buttonColors,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (model.busy) "Sending…" else "Send")
+                    }
                 }
-                TextButton(
-                    onClick = { model.replyAll(letter) },
-                    enabled = enabled,
-                    colors = ButtonDefaults.textButtonColors(contentColor = actionContent),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(painterResource(R.drawable.reply_all), null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Reply all")
+                letter == null -> {
+                    TextButton(
+                        onClick = {
+                            model.draft = Draft(model.selected ?: model.accounts.first().key)
+                        },
+                        enabled = enabled,
+                        colors = buttonColors,
+                    ) {
+                        Icon(Icons.Default.Edit, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Compose")
+                    }
                 }
-                IconButton(
-                    onClick = {
-                        model.body?.message?.let {
-                            model.draft = Draft.forward(letter, it, date(letter.time, true))
-                        }
-                    },
-                    enabled = enabled && model.body != null,
-                ) {
-                    Icon(painterResource(R.drawable.forward), "Forward")
+                else -> {
+                    IconButton(
+                        onClick = { model.draft = Draft.replyTo(letter) },
+                        enabled =
+                            enabled &&
+                                (if (letter.folder == Folder.Sent) letter.address else letter.reply)
+                                    .isNotBlank(),
+                    ) {
+                        Icon(painterResource(R.drawable.reply), "Reply")
+                    }
+                    TextButton(
+                        onClick = { model.replyAll(letter) },
+                        enabled = enabled,
+                        colors = buttonColors,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.reply_all), null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reply all")
+                    }
+                    IconButton(
+                        onClick = {
+                            model.body?.message?.let {
+                                model.draft = Draft.forward(letter, it, date(letter.time, true))
+                            }
+                        },
+                        enabled = enabled && model.body != null,
+                    ) {
+                        Icon(painterResource(R.drawable.forward), "Forward")
+                    }
                 }
             }
         }
@@ -741,7 +774,7 @@ fun Reader(model: MailModel, letter: Letter) {
 }
 
 @Composable
-fun Composer(model: MailModel, draft: Draft) {
+fun Composer(model: MailModel, draft: Draft, inset: Dp) {
     var owner by remember { mutableStateOf(draft.from) }
     var recipient by remember { mutableStateOf(draft.to) }
     var cc by remember { mutableStateOf(draft.cc) }
@@ -755,7 +788,14 @@ fun Composer(model: MailModel, draft: Draft) {
     }
     fun close() {
         if (model.busy) return
-        if (body.isBlank() && recipient.isBlank() && subject.isBlank() && draft.files.isEmpty())
+        if (
+            body.isBlank() &&
+                recipient.isBlank() &&
+                cc.isNullOrBlank() &&
+                subject.isBlank() &&
+                draft.files.isEmpty() &&
+                draft.forwarded.isEmpty()
+        )
             model.draft = null
         else discard = true
     }
@@ -764,7 +804,7 @@ fun Composer(model: MailModel, draft: Draft) {
         AlertDialog(
             onDismissRequest = { discard = false },
             title = { Text("Discard message?") },
-            confirmButton = { TextButton({ model.draft = null }) { Text("Discard") } },
+            confirmButton = { TextButton({ model.discardDraft() }) { Text("Discard") } },
             dismissButton = { TextButton({ discard = false }) { Text("Keep writing") } },
         )
     Column(Modifier.fillMaxSize()) {
@@ -774,28 +814,12 @@ fun Composer(model: MailModel, draft: Draft) {
         ) {
             Tool(Icons.Default.Close, "Close", !model.busy, ::close)
             Text("New message", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            AttachButton(model)
-            Button(
-                {
-                    model.send(
-                        draft.copy(
-                            from = owner,
-                            to = recipient,
-                            cc = cc,
-                            subject = subject,
-                            body = body,
-                        )
-                    )
-                },
-                enabled =
-                    !model.busy &&
-                        recipient.isNotBlank() &&
-                        (body.isNotBlank() || draft.files.isNotEmpty()),
-            ) {
-                Text(if (model.busy) "Sending…" else "Send")
-            }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(
+            Modifier.padding(bottom = inset)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
             Box {
                 Row(
                     Modifier.fillMaxWidth()

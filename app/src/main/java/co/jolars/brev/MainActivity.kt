@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -81,8 +83,9 @@ class MainActivity : ComponentActivity() {
                                 ) != android.content.pm.PackageManager.PERMISSION_GRANTED
                         }
                     ) {
-                        model.notice =
+                        model.showNotice(
                             "Cannot read the shared files. Attach them with the paperclip instead."
+                        )
                         return@LaunchedEffect
                     }
                     val account = model.selected ?: model.accounts.first().key
@@ -165,14 +168,9 @@ fun Heading(text: String, modifier: Modifier = Modifier) {
 internal fun Brev(model: MailModel) {
     val message = model.opened
     val draft = model.draft
-    val notice = model.notice
+    val density = LocalDensity.current
+    var inset by remember { mutableStateOf(0.dp) }
     val listState = key(model.folder, model.selected, model.query) { rememberLazyListState() }
-    LaunchedEffect(notice) {
-        if (notice == "Sent") {
-            delay(2200)
-            model.notice = null
-        }
-    }
     val mailbox = !model.adding && model.accounts.isNotEmpty() && draft == null && message == null
     MailboxDrawer(model, mailbox) { openDrawer ->
         Surface(
@@ -205,14 +203,6 @@ internal fun Brev(model: MailModel) {
                     )
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
                     else Spacer(Modifier.height(3.dp))
-                    if (notice != null) {
-                        Surface(color = MaterialTheme.colorScheme.inverseSurface) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(notice, Modifier.weight(1f).padding(14.dp), fontSize = 14.sp)
-                                Tool(Icons.Default.Close, "Dismiss") { model.notice = null }
-                            }
-                        }
-                    }
                     when {
                         !model.accountsLoaded ->
                             if (!model.busy) {
@@ -226,39 +216,73 @@ internal fun Brev(model: MailModel) {
                                 }
                             }
                         model.adding || model.accounts.isEmpty() -> AddAccount(model)
-                        draft != null -> Composer(model, draft)
-                        message != null -> Reader(model, message)
-                        else -> Inbox(model, listState, openDrawer)
+                        draft != null -> Composer(model, draft, inset)
+                        message != null -> Reader(model, message, inset)
+                        else -> Inbox(model, listState, openDrawer, inset)
                     }
                 }
-                model.undoable?.let { move ->
-                    key(move) {
-                        Snackbar(
-                            modifier =
-                                Modifier.align(Alignment.BottomCenter).padding(12.dp).semantics {
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                            action = {
-                                TextButton(
-                                    onClick = { model.undo(move) },
-                                    colors =
-                                        ButtonDefaults.textButtonColors(
-                                            contentColor =
-                                                MaterialTheme.colorScheme.inverseOnSurface
-                                        ),
-                                ) {
-                                    Text("Undo")
-                                }
-                            },
-                        ) {
-                            Text(
-                                if (move.action == SwipeAction.Archive) "Archived"
-                                else "Moved to Trash"
-                            )
-                        }
-                    }
+                Column(
+                    Modifier.align(Alignment.BottomEnd).onSizeChanged {
+                        inset = with(density) { it.height.toDp() }
+                    },
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    if (model.accountsLoaded && !model.adding && model.accounts.isNotEmpty())
+                        MailActions(model, draft, message)
+                    MailSnackbar(model)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MailSnackbar(model: MailModel) {
+    val move = model.undoable
+    val notice = model.notice
+    // Keep the five-second move window visible even if a background request fails.
+    val popup =
+        if (move != null)
+            remember(move) {
+                MailNotice(
+                    if (move.action == SwipeAction.Archive) "Archived" else "Moved to Trash"
+                ) {
+                    model.undo(move)
+                }
+            }
+        else notice ?: return
+    if (move == null) {
+        LaunchedEffect(popup) {
+            delay(5000)
+            if (model.notice === popup) model.notice = null
+        }
+    }
+    key(popup) {
+        Snackbar(
+            modifier = Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            action =
+                popup.undo?.let { undo ->
+                    {
+                        TextButton(
+                            onClick = {
+                                if (model.notice === popup) model.notice = null
+                                undo()
+                            },
+                            colors =
+                                ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                                ),
+                        ) {
+                            Text("Undo")
+                        }
+                    }
+                },
+            dismissAction =
+                if (popup.undo == null) {
+                    { Tool(Icons.Default.Close, "Dismiss") { model.notice = null } }
+                } else null,
+        ) {
+            Text(popup.text)
         }
     }
 }
@@ -432,7 +456,7 @@ private fun Credentials(model: MailModel, provider: Provider) {
                 try {
                     launcher.launch(model.microsoft(address.trim(), secret.trim()))
                 } catch (_: Exception) {
-                    model.notice = "Cannot open the Microsoft sign-in page."
+                    model.showNotice("Cannot open the Microsoft sign-in page.")
                 }
             } else {
                 model.connect(

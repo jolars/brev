@@ -138,7 +138,7 @@ internal fun RecipientField(
                 scope.launch {
                     val address = result.data?.data?.let { context.pickedAddress(it) }
                     if (address != null) select(address)
-                    else model.notice = "Could not read the selected email address."
+                    else model.showNotice("Could not read the selected email address.")
                 }
             }
         }
@@ -178,7 +178,7 @@ internal fun RecipientField(
                 try {
                     picker.launch(Intent(Intent.ACTION_PICK).setType(Email.CONTENT_TYPE))
                 } catch (_: ActivityNotFoundException) {
-                    model.notice = "No contacts app can pick an email address."
+                    model.showNotice("No contacts app can pick an email address.")
                 }
             },
         ) {

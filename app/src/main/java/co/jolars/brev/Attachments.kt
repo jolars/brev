@@ -193,7 +193,7 @@ internal fun AttachButton(model: MailModel) {
             try {
                 picker.launch(arrayOf("*/*"))
             } catch (_: ActivityNotFoundException) {
-                model.notice = "No file picker is available."
+                model.showNotice("No file picker is available.")
             }
         },
         enabled = !model.busy,
@@ -224,7 +224,7 @@ internal fun DraftFiles(model: MailModel, draft: Draft) {
         ) {
             FileDetails(file.name, file.mime, file.size, Modifier.weight(1f))
             Tool(Icons.Default.Close, "Remove " + file.name, !model.busy) {
-                model.draft = draft.copy(forwarded = draft.forwarded - file)
+                model.removeAttachment(draft.copy(forwarded = draft.forwarded - file))
             }
         }
     }
@@ -235,7 +235,7 @@ internal fun DraftFiles(model: MailModel, draft: Draft) {
         ) {
             FileDetails(file.name, file.mime, file.size, Modifier.weight(1f))
             Tool(Icons.Default.Close, "Remove ${file.name}", !model.busy) {
-                model.draft = draft.copy(files = draft.files - file)
+                model.removeAttachment(draft.copy(files = draft.files - file))
             }
         }
     }
@@ -279,7 +279,7 @@ internal fun MessageFiles(model: MailModel, letter: Letter, message: MessageBody
                                             .putExtra(Intent.EXTRA_TITLE, file.name)
                                     )
                                 } catch (_: ActivityNotFoundException) {
-                                    model.notice = "No file picker is available."
+                                    model.showNotice("No file picker is available.")
                                 }
                             },
                             enabled = !model.busy,

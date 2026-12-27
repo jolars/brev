@@ -520,6 +520,51 @@ class BrevTest {
     }
 
     @Test
+    fun draftUndoPreservesEditsAndPopupsSitBelowActions() {
+        val store = AccountStore(app, "draft-undo")
+        val account = Account(Provider.Fastmail, "writer@example.org", "writer", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                check(request.getString("op") == "list")
+                JSONObject("""{"before":0,"messages":[]}""")
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        val compose = ui.onNodeWithText("Compose")
+        val edge = compose.fetchSemanticsNode().boundsInRoot.right
+        compose.performClick()
+        val send = ui.onNodeWithText("Send")
+        assertEquals(edge, send.fetchSemanticsNode().boundsInRoot.right, 1f)
+        val file =
+            SelectedFile(Uri.parse("content://example.org/doc"), "notes.txt", "text/plain", 5L)
+        ui.runOnIdle { model.draft = model.draft!!.copy(files = listOf(file)) }
+        ui.onNodeWithContentDescription("Remove notes.txt").performScrollTo().performClick()
+        ui.onNodeWithText("Write a message").performTextInput("Keep this edit")
+        val undo = ui.onNodeWithText("Undo")
+        assertTrue(
+            send.fetchSemanticsNode().boundsInRoot.bottom <=
+                undo.fetchSemanticsNode().boundsInRoot.top
+        )
+        undo.performClick()
+        val edited = Draft(account.key, body = "Keep this edit", files = listOf(file))
+        ui.runOnIdle { assertEquals(edited, model.draft) }
+        ui.onNodeWithContentDescription("Close").performClick()
+        ui.onNodeWithText("Discard").performClick()
+        ui.onNodeWithText("Draft discarded").assertIsDisplayed()
+        undo.performClick()
+        ui.runOnIdle { assertEquals(edited, model.draft) }
+        ui.runOnIdle { model.showNotice("Test notice") }
+        ui.onNodeWithText("Test notice").assertIsDisplayed()
+        undo.assertDoesNotExist()
+        ui.mainClock.advanceTimeBy(5100)
+        ui.onNodeWithText("Test notice").assertDoesNotExist()
+        store.save(emptyList())
+    }
+
+    @Test
     fun nativeRequestCrossesJniWithoutNetwork() {
         val account = Account(Provider.Ku, "test@example.org", "test", "")
         val failure =
@@ -575,6 +620,7 @@ class BrevTest {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
         waitFor("Conference notes")
+        val composeRight = ui.onNodeWithText("Compose").fetchSemanticsNode().boundsInRoot.right
         ui.onNodeWithText("Conference notes").performClick()
         waitFor("Here are the minutes.")
         waitFor("Mark unread")
@@ -594,7 +640,12 @@ class BrevTest {
         val button = replyAll.captureToImage().toPixelMap()
         // Sample the padding above the label, inside the floating bar.
         assertTrue(button[button.width / 2, button.height / 8].luminance() < 0.15f)
-        ui.onNodeWithContentDescription("Forward").assertIsDisplayed()
+        val forward = ui.onNodeWithContentDescription("Forward").assertIsDisplayed()
+        assertEquals(composeRight, forward.fetchSemanticsNode().boundsInRoot.right, 1f)
+        ui.onNodeWithText("Mark unread").performClick()
+        waitFor("Marked unread")
+        ui.onNodeWithText("Undo").performClick()
+        waitFor("Mark unread")
         ui.onNodeWithContentDescription("Reply").performClick()
         ui.onNodeWithText("team@example.org").assertExists()
         ui.onNodeWithText("Write a message").performTextInput("Thanks!")
@@ -603,13 +654,15 @@ class BrevTest {
         ui.onNodeWithContentDescription("Archive").performClick()
         waitFor("Archived")
         ui.onNodeWithText("Conference notes").assertDoesNotExist()
-        ui.waitUntil(9000) { requests.size >= 5 }
+        ui.waitUntil(9000) { requests.size >= 7 }
         assertEquals(
-            listOf("list", "open", "seen", "send", "archive"),
+            listOf("list", "open", "seen", "seen", "seen", "send", "archive"),
             requests.map { it.getString("op") },
         )
-        assertEquals("Thanks!", requests[3].getString("body"))
-        assertEquals("mail-id@example.org", requests[3].getString("parent"))
+        assertFalse(requests[3].getBoolean("seen"))
+        assertTrue(requests[4].getBoolean("seen"))
+        assertEquals("Thanks!", requests[5].getString("body"))
+        assertEquals("mail-id@example.org", requests[5].getString("parent"))
         store.save(emptyList())
     }
 }

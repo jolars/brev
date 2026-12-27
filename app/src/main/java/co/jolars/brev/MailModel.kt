@@ -18,6 +18,8 @@ import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
 import org.json.JSONObject
 
+internal class MailNotice(val text: String, val undo: (() -> Unit)? = null)
+
 class MailModel
 internal constructor(
     application: Application,
@@ -102,14 +104,40 @@ internal constructor(
     var accountsLoaded by mutableStateOf(false)
         private set
 
-    var notice by mutableStateOf<String?>(null)
+    internal var notice by mutableStateOf<MailNotice?>(null)
+
+    internal fun showNotice(text: String?, undo: (() -> Unit)? = null) {
+        notice = text?.let { MailNotice(it, undo) }
+    }
+
     var adding by mutableStateOf(false)
     var opened by mutableStateOf<Letter?>(null)
     internal var body by mutableStateOf<ReaderBody?>(null)
     internal var opening by mutableStateOf(false)
         private set
 
-    var draft by mutableStateOf<Draft?>(null)
+    private var currentDraft by mutableStateOf<Draft?>(null)
+    var draft: Draft?
+        get() = currentDraft
+        set(value) {
+            if ((currentDraft == null) != (value == null)) notice = null
+            currentDraft = value
+        }
+
+    internal fun discardDraft() {
+        val discarded = draft ?: return
+        draft = null
+        showNotice("Draft discarded") { draft = discarded }
+    }
+
+    internal fun removeAttachment(updated: Draft) {
+        val previous = draft ?: return
+        draft = updated
+        showNotice("Attachment removed") {
+            draft = draft?.copy(files = previous.files, forwarded = previous.forwarded)
+        }
+    }
+
     var query by mutableStateOf("")
 
     private var hits by mutableStateOf<List<Letter>?>(null)
@@ -125,7 +153,7 @@ internal constructor(
     init {
         viewModelScope.launch {
             client.results.collect { (move, error) ->
-                if (error != null) notice = error
+                if (error != null) showNotice(error)
                 else {
                     rows = rows.filterNot { it.key == move.key }
                     hits = hits?.filterNot { it.key == move.key }
@@ -181,7 +209,7 @@ internal constructor(
             client.reconcile()
             client.scheduleDownload()
         } catch (e: MailFailure) {
-            notice = e.message
+            showNotice(e.message)
         }
     }
 
@@ -207,9 +235,9 @@ internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: MailFailure) {
-                notice = e.message
+                showNotice(e.message)
             } catch (_: Exception) {
-                notice = "Could not complete the request. Check your connection and account."
+                showNotice("Could not complete the request. Check your connection and account.")
             } finally {
                 opening = false
                 refreshing = false
@@ -229,7 +257,7 @@ internal constructor(
         pending = null
         val response = intent?.let { AuthorizationResponse.fromIntent(it) }
         if (response == null || expected == null || response.state != expected.second) {
-            notice = "Microsoft sign-in was not completed."
+            showNotice("Microsoft sign-in was not completed.")
             return
         }
         work {
@@ -336,7 +364,7 @@ internal constructor(
                             }
                         applyPages(mapOf(key to page), loadMore)
                     } catch (e: MailFailure) {
-                        notice = "${account.address} · ${e.message}"
+                        showNotice("${account.address} · ${e.message}")
                     }
                 }
             }
@@ -391,7 +419,7 @@ internal constructor(
                 )
                 .request()
         val result = client.call(letter.owner, request.put("calendar", event.reply(from, choice)))
-        notice = result.optString("warning", "Response sent")
+        showNotice(result.optString("warning", "Response sent"))
     }
 
     private suspend fun mark(letter: Letter, seen: Boolean) {
@@ -401,7 +429,12 @@ internal constructor(
         if (opened?.key == letter.key) opened = letter.copy(seen = seen)
     }
 
-    fun toggle(letter: Letter) = work { mark(letter, !letter.seen) }
+    fun toggle(letter: Letter) = work {
+        mark(letter, !letter.seen)
+        showNotice(if (letter.seen) "Marked unread" else "Marked read") {
+            work { mark(letter, letter.seen) }
+        }
+    }
 
     internal val undoable
         get() = client.undoable
@@ -473,7 +506,7 @@ internal constructor(
                             ?: throw MailFailure("Cannot save attachment.")
                     stream.use { out -> file.inputStream().use { it.copyTo(out) } }
                 }
-                notice = "Attachment saved"
+                showNotice("Attachment saved")
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -541,6 +574,6 @@ internal constructor(
                 }
             }
         draft = null
-        notice = result.optString("warning", "Sent")
+        showNotice(result.optString("warning", "Sent"))
     }
 }

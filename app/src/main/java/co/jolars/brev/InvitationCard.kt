@@ -51,9 +51,9 @@ internal fun InvitationCard(model: MailModel, letter: Letter, event: Invitation)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: MailFailure) {
-                    model.notice = e.message
+                    model.showNotice(e.message)
                 } catch (_: Exception) {
-                    model.notice = "Could not access the calendar."
+                    model.showNotice("Could not access the calendar.")
                 } finally {
                     working = false
                 }
@@ -70,7 +70,7 @@ internal fun InvitationCard(model: MailModel, letter: Letter, event: Invitation)
                                 context.calendarOptions(letter.owner, event)
                             }
                     }
-                else model.notice = "Calendar access is needed to change events."
+                else model.showNotice("Calendar access is needed to change events.")
             }
         OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -92,7 +92,7 @@ internal fun InvitationCard(model: MailModel, letter: Letter, event: Invitation)
                             try {
                                 browser.openUri(url)
                             } catch (_: Exception) {
-                                model.notice = "Cannot open link."
+                                model.showNotice("Cannot open link.")
                             }
                         }) {
                             Text(url, maxLines = 2)
@@ -177,8 +177,9 @@ internal fun InvitationCard(model: MailModel, letter: Letter, event: Invitation)
                                     withContext(Dispatchers.IO) {
                                         context.applyEvent(letter.owner, event, option)
                                     }
-                                    model.notice =
+                                    model.showNotice(
                                         if (event.cancelled) "Event removed" else "Event saved"
+                                    )
                                 }
                             }) {
                                 Text("$verb · " + option.label)
