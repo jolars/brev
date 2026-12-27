@@ -150,8 +150,13 @@ class BrevTest {
         val model = createModel()
         ui.setContent { MaterialTheme { Brev(model) } }
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Mailboxes").performClick()
-        ui.onNodeWithText("Swipe gestures").performScrollTo().performClick()
+        ui.onNodeWithText("Inbox").assertIsSelected()
+        ui.onNodeWithContentDescription("Search loaded messages").performTextInput("One")
+        ui.onNodeWithText("Two").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText("Two").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Swipe gestures").performClick()
         val option = isSelectable() and hasAnyAncestor(isDialog())
         ui.onAllNodes(hasText("Archive") and option)[0].performScrollTo().performClick()
         ui.onAllNodes(hasText("Delete") and option)[1].performScrollTo().performClick()
@@ -161,10 +166,6 @@ class BrevTest {
         }
         val restored = createModel()
         ui.runOnIdle { assertEquals(model.swipes, restored.swipes) }
-        ui.onNodeWithText("ada@example.org").performClick()
-        ui.waitUntil(5000) {
-            !model.busy && ui.onAllNodesWithText("Swipe gestures").fetchSemanticsNodes().isEmpty()
-        }
         ui.onNodeWithText("One").performTouchInput { swipeLeft() }
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isEmpty() }
         ui.runOnIdle { model.setSwipeSettings(model.swipes.copy(right = SwipeAction.None)) }

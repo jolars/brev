@@ -11,12 +11,12 @@ text, including text extracted from HTML, and never loads remote images.
 
 Swipe left on a message to move it to Trash or right to archive it. You can
 archive messages from Inbox and Trash. To change either gesture or turn it off,
-open **Mailboxes** and select **Swipe gestures**. Your choices apply to all
+open **Settings** and select **Swipe gestures**. Your choices apply to all
 accounts.
 
 ## Automatic fetching
 
-Open **Mailboxes** and select **Automatic fetching**. Choose a default interval
+Open **Settings** and select **Automatic fetching**. Choose a default interval
 of 15, 30, or 60 minutes, or leave it on **Manual**. Each account follows the
 default unless you choose a different interval for it. Select **Use default** to
 remove an override.

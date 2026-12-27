@@ -18,13 +18,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,8 +55,6 @@ private fun date(time: Long, full: Boolean = false): String {
 @Composable
 private fun Accounts(model: MailModel, close: () -> Unit) {
     var removing by remember { mutableStateOf<Account?>(null) }
-    var gestures by rememberSaveable { mutableStateOf(false) }
-    var fetching by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
             Heading("Mailboxes")
@@ -62,6 +64,7 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                     model.refresh(null)
                 }
             ) {
+                if (model.selected == null) Icon(Icons.Default.Check, "Selected")
                 Text("All accounts")
             }
             model.accounts.forEach { account ->
@@ -80,6 +83,7 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                         Text(account.provider.label, fontWeight = FontWeight.Medium)
                         Text(account.address, fontSize = 14.sp)
                     }
+                    if (model.selected == account.key) Icon(Icons.Default.Check, "Selected")
                     Tool(Icons.Default.Close, "Remove ${account.address}") { removing = account }
                 }
             }
@@ -94,14 +98,8 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                 Icon(Icons.Default.Add, null)
                 Text("Add account")
             }
-            TextButton({ gestures = true }) {
-                Text("Swipe gestures")
-            }
-            TextButton({ fetching = true }) { Text("Automatic fetching") }
             Spacer(Modifier.height(20.dp))
         }
-        if (gestures) SwipeDialog(model) { gestures = false }
-        if (fetching) FetchDialog(model) { fetching = false }
         removing?.let { account ->
             AlertDialog(
                 onDismissRequest = { removing = null },
@@ -210,62 +208,85 @@ private fun IntervalMenu(
 @Composable
 fun Inbox(model: MailModel, listState: LazyListState) {
     var accounts by remember { mutableStateOf(false) }
-    var search by rememberSaveable { mutableStateOf(model.query.isNotBlank()) }
+    var settings by remember { mutableStateOf(false) }
+    var gestures by rememberSaveable { mutableStateOf(false) }
+    var fetching by remember { mutableStateOf(false) }
+    val search = model.query.isNotBlank()
+    val focus = LocalFocusManager.current
+    fun clearSearch() {
+        model.query = ""
+        focus.clearFocus()
+    }
     val rows = model.letters.filter { it.matches(model.query.trim()) }
     val enabled = !model.busy
     val owner = model.selected ?: model.accounts.first().key
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
     if (accounts) Accounts(model) { accounts = false }
-    BackHandler(search) {
-        search = false
-        model.query = ""
-    }
+    if (gestures) SwipeDialog(model) { gestures = false }
+    if (fetching) FetchDialog(model) { fetching = false }
+    BackHandler(model.query.isNotEmpty()) { clearSearch() }
     Box(Modifier.fillMaxSize()) {
         Column {
             Row(
                 Modifier.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Tool(Icons.Default.Menu, "Mailboxes", enabled) { accounts = true }
-                Text(
-                    model.selected ?: "All accounts",
-                    Modifier.weight(1f).clickable(enabled) { accounts = true },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 15.sp,
-                )
-                Tool(Icons.Default.Search, "Search loaded messages") {
-                    search = !search
-                    model.query = ""
+                Tool(Icons.Default.Menu, "Mailboxes", enabled) {
+                    focus.clearFocus()
+                    accounts = true
                 }
-            }
-            if (search) {
-                OutlinedTextField(
-                    model.query,
-                    { model.query = it },
+                val surface = MaterialTheme.colorScheme.surfaceContainerHigh
+                TextField(
+                    value = model.query,
+                    onValueChange = { model.query = it },
+                    modifier =
+                        Modifier.weight(1f).padding(vertical = 6.dp).semantics {
+                            contentDescription = "Search loaded messages"
+                        },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                    placeholder = { Text("Search loaded messages") },
-                    trailingIcon = {
-                        Tool(Icons.Default.Close, "Close search") {
-                            search = false
-                            model.query = ""
-                        }
-                    },
-                )
-            } else {
-                Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Heading(model.folder.name, Modifier.weight(1f))
-                    val count = rows.count { !it.seen }
-                    if (count > 0)
+                    shape = CircleShape,
+                    placeholder = {
                         Text(
-                            "$count unread",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.primary,
+                            "Search mail",
+                            Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
                         )
+                    },
+                    trailingIcon =
+                        if (model.query.isEmpty()) null
+                        else {
+                            { Tool(Icons.Default.Close, "Clear search") { clearSearch() } }
+                        },
+                    colors =
+                        TextFieldDefaults.colors(
+                            focusedContainerColor = surface,
+                            unfocusedContainerColor = surface,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                )
+                Box {
+                    Tool(Icons.Default.Settings, "Settings", enabled) {
+                        focus.clearFocus()
+                        settings = true
+                    }
+                    DropdownMenu(settings, { settings = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Swipe gestures") },
+                            onClick = {
+                                settings = false
+                                gestures = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Automatic fetching") },
+                            onClick = {
+                                settings = false
+                                fetching = true
+                            },
+                        )
+                    }
                 }
             }
             Row(
@@ -277,7 +298,10 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                         selected = model.folder == folder,
                         enabled = enabled,
                         label = { Text(folder.name) },
-                        onClick = { model.refresh(target = folder) },
+                        onClick = {
+                            focus.clearFocus()
+                            model.refresh(target = folder)
+                        },
                         shape = CircleShape,
                     )
                 }
