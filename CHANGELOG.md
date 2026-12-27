@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.11.0](https://github.com/jolars/brev/compare/v0.10.2...v0.11.0) (2026-12-27)
+
+### Features
+
+- mark selected mail read or unread and move it to folders ([`9d59ff1`](https://github.com/jolars/brev/commit/9d59ff11888d0955a151cebc0d30c816c9d07e4f))
+- select messages and conversations with a long press ([`4087d52`](https://github.com/jolars/brev/commit/4087d525ff274ca3277468efdcc167ac08a68e2d))
+- select mail with sender icons and move multiple conversations together ([`866dff7`](https://github.com/jolars/brev/commit/866dff7fad35b9a2ea039e12f9fb1ee99a8d4017))
+- slide bottom notices and floating mail actions together ([`ebbb5e1`](https://github.com/jolars/brev/commit/ebbb5e191035e92d811764c65cdfe7beac953595))
+- show only the pencil icon on the compose button ([`d13da3f`](https://github.com/jolars/brev/commit/d13da3f3ee6ecb69f2dcfd6a16baa996adac9ad0))
+- open settings on a dedicated page with current preferences ([`f7b538f`](https://github.com/jolars/brev/commit/f7b538f91fe7018ea21bb21c94a2fe765fe0974d))
+- delay sending mail for ten seconds by default with undo and send now ([`376b9ee`](https://github.com/jolars/brev/commit/376b9eecf934bf0496a993f1f9aa3a3bb54a9ea9))
+- group related mail into conversations with per-message actions and grouped undo ([`0afb180`](https://github.com/jolars/brev/commit/0afb18005d3544f8d910963a05e7becdadf60269))
+- align mail actions at the bottom right and unify notices with undo ([`5399160`](https://github.com/jolars/brev/commit/5399160a380672c718c45039995464b70389e226))
+
+### Bug Fixes
+
+- keep mail visible during folder switches and delay brief progress indicators ([`554477b`](https://github.com/jolars/brev/commit/554477b62263674d93a22e66336a45ec4b1cfc3d))
+- clip HTML mail to the message body and wait for its first frame ([`5a988f7`](https://github.com/jolars/brev/commit/5a988f7aa5fcc6b0ec2ded6a66f4df6447290935))
+
+### Performance Improvements
+
+- fetch calendar invitations with mail and cache event details ([`a2619d1`](https://github.com/jolars/brev/commit/a2619d1547c2ee55e04bf6e3cd89968571ff6d5f))
+
 ## [0.10.2](https://github.com/jolars/brev/compare/v0.10.1...v0.10.2) (2026-12-27)
 
 ### Bug Fixes
