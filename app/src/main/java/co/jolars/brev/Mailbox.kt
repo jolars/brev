@@ -178,6 +178,7 @@ fun Inbox(
     val search = model.query.isNotBlank()
     val focus = LocalFocusManager.current
     fun clearSearch() {
+        model.cancelFolderLoad()
         model.query = ""
         focus.clearFocus()
     }
@@ -208,12 +209,16 @@ fun Inbox(
                 ) {
                     Tool(Icons.Default.Menu, "Mailboxes", enabled) {
                         focus.clearFocus()
+                        model.cancelFolderLoad()
                         openDrawer()
                     }
                     val colors = MaterialTheme.colorScheme
                     BasicTextField(
                         value = model.query,
-                        onValueChange = { model.query = it },
+                        onValueChange = {
+                            model.cancelFolderLoad()
+                            model.query = it
+                        },
                         modifier =
                             Modifier.weight(1f)
                                 .padding(vertical = 6.dp)
@@ -247,6 +252,7 @@ fun Inbox(
                     )
                     Tool(Icons.Default.Settings, "Settings", enabled) {
                         focus.clearFocus()
+                        model.cancelFolderLoad()
                         openSettings()
                     }
                 }
@@ -313,6 +319,7 @@ fun Inbox(
                         val exit = exits[letter.key]
                         val checked = letter.key in selection
                         fun toggle() {
+                            model.cancelFolderLoad()
                             focus.clearFocus()
                             select(if (checked) selection - letter.key else selection + letter.key)
                         }
@@ -416,7 +423,7 @@ fun Inbox(
                     if (model.more && !search)
                         item {
                             TextButton(
-                                { model.refresh(loadMore = true) },
+                                model::loadMore,
                                 Modifier.fillMaxWidth(),
                                 enabled,
                             ) {

@@ -709,6 +709,54 @@ class BrevTest {
     }
 
     @Test
+    fun folderSwitchKeepsRowsUntilReadyAndLatestTapWins() {
+        val store = AccountStore(app, "switch-test")
+        val account = Account(Provider.Fastmail, "switch@example.org", "switch", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        fun page(folder: String) =
+            JSONObject(
+                """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"From $folder","seen":true}]}"""
+            )
+        store.cache.put(account.key, Folder.Archive, page("Archive"))
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                val folder = request.getString("folder")
+                if (folder == "Sent") {
+                    started.countDown()
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                page(folder)
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        try {
+            ui.onNodeWithText("Sent").performClick()
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            ui.onNodeWithText("From Inbox").assertIsDisplayed()
+            ui.onNodeWithText("Archive").assertIsEnabled().performClick()
+            ui.waitUntil(5000) { model.folder == Folder.Archive }
+            ui.onNodeWithText("From Archive").assertIsDisplayed()
+            ui.onNodeWithText("From Inbox").assertDoesNotExist()
+            ui.onNodeWithText("Inbox").assertIsEnabled()
+        } finally {
+            release.countDown()
+        }
+        ui.runOnIdle {
+            model.refresh(target = Folder.Inbox)
+            assertFalse(model.busy)
+            assertEquals(Folder.Archive, model.folder)
+            assertEquals("From Archive", model.mailboxRows(emptySet()).single().anchor.subject)
+        }
+        ui.waitUntil(5000) { model.folder == Folder.Inbox }
+        ui.onNodeWithText("From Inbox").assertIsDisplayed()
+        store.save(emptyList())
+    }
+
+    @Test
     fun pullToRefreshWorksInEmptyAndPopulatedFolders() {
         val store = AccountStore(app, "refresh-test")
         store.cache.remove("ada@example.org")
