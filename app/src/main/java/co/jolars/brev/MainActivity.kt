@@ -198,6 +198,7 @@ internal fun Brev(model: MailModel) {
                         }
                     if (
                         model.busy &&
+                            model.sendWindow == null &&
                             !model.refreshing &&
                             (!model.opening || (waitingForBody && showLoading))
                     )
@@ -227,12 +228,31 @@ internal fun Brev(model: MailModel) {
                     },
                     horizontalAlignment = Alignment.End,
                 ) {
-                    if (model.accountsLoaded && !model.adding && model.accounts.isNotEmpty())
+                    val window = model.sendWindow
+                    if (window != null) SendCountdown(window)
+                    else if (model.accountsLoaded && !model.adding && model.accounts.isNotEmpty())
                         MailActions(model, draft, message)
                     MailSnackbar(model)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SendCountdown(window: SendWindow) {
+    val colors =
+        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inverseOnSurface)
+    Snackbar(
+        modifier = Modifier.padding(12.dp),
+        action = {
+            Row {
+                TextButton(onClick = window::sendNow, colors = colors) { Text("Send now") }
+                TextButton(onClick = window::undo, colors = colors) { Text("Undo") }
+            }
+        },
+    ) {
+        Text("Sending in ${window.remaining} s")
     }
 }
 

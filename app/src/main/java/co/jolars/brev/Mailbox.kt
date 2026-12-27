@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -286,9 +289,40 @@ private fun <T> IntervalMenu(
     }
 }
 
+@Composable
+private fun SendDelayDialog(model: MailModel, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Send delay") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                Text("Choose how long you have to undo sending an email.")
+                SendDelay.entries.forEach { option ->
+                    val selected = model.sendDelay == option
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                            selected,
+                            role = Role.RadioButton,
+                        ) {
+                            model.chooseSendDelay(option)
+                            close()
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected, onClick = null)
+                        Text(option.label, Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, inset: Dp) {
+    var sendDelay by rememberSaveable { mutableStateOf(false) }
     var accounts by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var gestures by rememberSaveable { mutableStateOf(false) }
@@ -308,6 +342,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
     if (accounts) Accounts(model) { accounts = false }
     if (gestures) SwipeDialog(model) { gestures = false }
+    if (sendDelay) SendDelayDialog(model) { sendDelay = false }
     if (trustedSenders) TrustedSenders(model) { trustedSenders = false }
     if (storage) StorageDialog(model) { storage = false }
     if (fetching) FetchDialog(model) { fetching = false }
@@ -391,6 +426,14 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                             onClick = {
                                 settings = false
                                 storage = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Send delay") },
+                            trailingIcon = { Text(model.sendDelay.label) },
+                            onClick = {
+                                settings = false
+                                sendDelay = true
                             },
                         )
                         DropdownMenuItem(
@@ -931,6 +974,10 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
             draft.copy(from = owner, to = recipient, cc = cc, subject = subject, body = body)
     }
     fun close() {
+        model.sendWindow?.let {
+            it.undo()
+            return
+        }
         if (model.busy) return
         if (
             body.isBlank() &&

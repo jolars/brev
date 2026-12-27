@@ -48,6 +48,13 @@ returns, even if automatic fetching is off. The destination folder shows the
 message after it syncs. If the server rejects a move, the message reappears in
 its original folder.
 
+## Send delay
+
+Brev waits 10 seconds after you tap **Send**. Tap **Undo** or press Back to keep
+editing, or tap **Send now** to skip the wait. Change the delay or turn it off
+in **Settings → Send delay**. This applies to email across all accounts.
+Calendar responses go out immediately.
+
 ## Reply and forward
 
 Use the floating buttons at the bottom of a message to reply, reply to all, or

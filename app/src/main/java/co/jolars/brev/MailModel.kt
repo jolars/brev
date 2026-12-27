@@ -174,6 +174,18 @@ internal constructor(
     var threaded by mutableStateOf(preferences.getBoolean("conversationView", true))
         private set
 
+    internal var sendDelay by
+        mutableStateOf(SendDelay.fromSeconds(preferences.getInt("sendDelay", 10)))
+        private set
+
+    internal var sendWindow by mutableStateOf<SendWindow?>(null)
+        private set
+
+    internal fun chooseSendDelay(value: SendDelay) {
+        preferences.edit { putInt("sendDelay", value.seconds) }
+        sendDelay = value
+    }
+
     fun setConversationView(enabled: Boolean) {
         preferences.edit { putBoolean("conversationView", enabled) }
         threaded = enabled
@@ -665,6 +677,15 @@ internal constructor(
     fun send(message: Draft) = work {
         if (message.files.size + message.forwarded.size > 32)
             throw MailFailure("Choose at most 32 files.")
+        if (sendDelay != SendDelay.Off) {
+            val window = SendWindow(sendDelay.seconds)
+            sendWindow = window
+            try {
+                if (!window.awaitSend()) return@work
+            } finally {
+                sendWindow = null
+            }
+        }
         val result =
             app.withUploads(message.files) { files ->
                 val temporary = mutableListOf<File>()
