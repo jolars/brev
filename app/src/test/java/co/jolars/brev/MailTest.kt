@@ -108,6 +108,35 @@ class MailTest {
     }
 
     @Test
+    fun scrollingCannotBecomeASwipe() {
+        for (x in listOf(-1f, 1f)) {
+            for ((dx, dy) in listOf(4f to 12f, 22f to 15f, 25f to -30f)) {
+                val gesture = SwipeGesture(10f)
+                assertEquals(0f, gesture.update(dx * x, dy), 0f)
+                assertEquals(0f, gesture.update(240f * x, 40f), 0f)
+                assertFalse(gesture.commits(240f * x, 400))
+            }
+            val drift = SwipeGesture(10f)
+            drift.update(40f * x, 2f)
+            drift.update(200f * x, 130f)
+            assertFalse(drift.commits(200f * x, 400))
+        }
+    }
+
+    @Test
+    fun deliberateSwipeRequiresDistanceAndConsistentDirection() {
+        for (x in listOf(-1f, 1f)) {
+            val gesture = SwipeGesture(10f)
+            assertEquals(0f, gesture.update(17f * x, 3f), 0f)
+            assertEquals(30f * x, gesture.update(50f * x, 8f), 0f)
+            assertFalse(gesture.commits(160f * x, 400))
+            assertTrue(gesture.commits(190f * x, 400))
+            gesture.update(-200f * x, 2f)
+            assertFalse(gesture.commits(-200f * x, 400))
+        }
+    }
+
+    @Test
     fun swipesRespectDirectionAndFolder() {
         val defaults = SwipeSettings()
         for (folder in Folder.entries) {

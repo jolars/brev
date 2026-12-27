@@ -4,7 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -67,6 +69,28 @@ private fun SwipeOptions(label: String, current: SwipeAction, choose: (SwipeActi
     }
 }
 
+// Distances are relative to the initial touch. Once scrolling wins, horizontal
+// drift later in the same gesture must never turn it into a mailbox action.
+internal class SwipeGesture(private val slop: Float) {
+    private var direction = 0f
+    var cancelled = false
+        private set
+
+    fun update(x: Float, y: Float): Float {
+        if (cancelled) return 0f
+        if (abs(y) >= slop && abs(x) < 2 * abs(y)) cancelled = true
+        if (direction * x < 0) cancelled = true
+        if (cancelled) return 0f
+        if (direction == 0f) {
+            if (abs(x) < 2 * slop) return 0f
+            direction = if (x < 0) -1f else 1f
+        }
+        return direction * (abs(x) - 2 * slop).coerceAtLeast(0f)
+    }
+
+    fun commits(x: Float, width: Int) = !cancelled && direction * x >= width * 0.45f && width > 0
+}
+
 @Composable
 internal fun SwipeRow(model: MailModel, letter: Letter, content: @Composable () -> Unit) {
     val settings = model.swipes
@@ -84,16 +108,38 @@ internal fun SwipeRow(model: MailModel, letter: Letter, content: @Composable () 
         if (!enabled) Modifier
         else
             Modifier.pointerInput(letter.key, settings) {
-                detectHorizontalDragGestures(
-                    onDragCancel = { drag = 0f },
-                    onDragEnd = {
-                        if (abs(drag) >= size.width * 0.35f) {
-                            settings.action(letter.folder, drag)?.let { model.move(letter, it) }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val gesture = SwipeGesture(viewConfiguration.touchSlop)
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (change.id != down.id || change.isConsumed) break
+                            val delta = change.position - down.position
+                            val offsetX = gesture.update(delta.x, delta.y)
+                            if (gesture.cancelled) break
+                            if (!change.pressed) {
+                                if (drag != 0f && gesture.commits(delta.x, size.width)) {
+                                    settings.action(letter.folder, delta.x)?.let {
+                                        model.move(letter, it)
+                                    }
+                                }
+                                break
+                            }
+                            if (offsetX != 0f && settings.action(letter.folder, offsetX) == null)
+                                break
+                            drag = offsetX
+                            if (drag != 0f) change.consume()
+                            else if (
+                                awaitPointerEvent(PointerEventPass.Final).changes.any {
+                                    it.isConsumed
+                                }
+                            )
+                                break
                         }
+                    } finally {
                         drag = 0f
-                    },
-                ) { _, delta ->
-                    drag += delta
+                    }
                 }
             }
     Box(Modifier.clipToBounds().then(gestures)) {
