@@ -4,18 +4,26 @@ import android.app.Application
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -123,6 +131,31 @@ class BrevTest {
         ui.onNodeWithText("Block images from this sender").performClick()
         ui.onNodeWithText("Blocked").assertIsDisplayed()
         ui.onNodeWithText("Show images").assertIsDisplayed()
+    }
+
+    @Test
+    fun htmlAppearsBelowTheHeaderWithoutCoveringIt() {
+        val message = runBlocking {
+            MessageBody("Fallback", """<div style="background:#00ff00;height:1200px">Body</div>""")
+                .prepareReader()
+        }
+        val show = mutableStateOf(false)
+        val state = MessageDisplay().apply { originalColors = true }
+        ui.setContent {
+            LazyColumn {
+                item { Box(Modifier.fillMaxWidth().height(64.dp).background(Color.Red)) }
+                item { if (show.value) MessageContent(message, state) }
+            }
+        }
+        ui.runOnIdle { show.value = true }
+        ui.waitUntil(5000) {
+            val pixels = ui.onRoot().captureToImage().toPixelMap()
+            val x = pixels.width / 2
+            val header = pixels[x, 10]
+            assertTrue("HTML covered the header", header.red > 0.9f && header.green < 0.1f)
+            val body = pixels[x, pixels.height / 2]
+            body.green > 0.9f && body.red < 0.1f
+        }
     }
 
     @Test

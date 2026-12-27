@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -280,11 +281,15 @@ private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: ()
     if (web == null) {
         LaunchedEffect(Unit) { fail() }
     } else {
+        var ready by remember { mutableStateOf(false) }
         AndroidView(
-            modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+            // Keep the first Chromium frame inside the body as its height changes.
+            modifier =
+                Modifier.fillMaxWidth().wrapContentHeight().graphicsLayer {
+                    clip = true
+                    alpha = if (ready) 1f else 0f
+                },
             factory = {
-                // Hide the WebView's blank initial frame, especially in dark mode.
-                web.alpha = 0f
                 web.setBackgroundColor(
                     if (dark) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE
                 )
@@ -305,13 +310,29 @@ private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: ()
                 web.setDownloadListener { _, _, _, _, _ -> }
                 web.webViewClient =
                     object : WebViewClient() {
+                        private var requested = false
+
+                        // Page load callbacks can precede the first drawable frame.
+                        private fun revealWhenDrawn(view: WebView) {
+                            if (requested) return
+                            requested = true
+                            view.postVisualStateCallback(
+                                0,
+                                object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        ready = true
+                                    }
+                                },
+                            )
+                        }
+
                         override fun onPageCommitVisible(view: WebView, url: String) {
-                            view.alpha = 1f
+                            revealWhenDrawn(view)
                         }
 
                         override fun onPageFinished(view: WebView, url: String) {
                             // Some WebView implementations skip commit callbacks for data URLs.
-                            view.alpha = 1f
+                            revealWhenDrawn(view)
                         }
 
                         override fun shouldOverrideUrlLoading(
