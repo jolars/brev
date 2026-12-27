@@ -126,9 +126,6 @@ internal constructor(
                             }
                         }
                     }
-                    if (folder == move.folder && (selected == null || selected == move.owner))
-                        notice =
-                            if (move.action == SwipeAction.Archive) "Archived" else "Moved to Trash"
                 }
             }
         }
@@ -381,6 +378,11 @@ internal constructor(
     }
 
     fun toggle(letter: Letter) = work { mark(letter, !letter.seen) }
+
+    internal val undoable
+        get() = client.undoable
+
+    internal fun undo(move: Move) = client.undo(move)
 
     fun move(letter: Letter, action: SwipeAction) {
         if (!action.availableIn(letter.folder) || letter.key in client.moving) return

@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
@@ -165,7 +168,7 @@ internal fun Brev(model: MailModel) {
     val notice = model.notice
     val listState = key(model.folder, model.selected, model.query) { rememberLazyListState() }
     LaunchedEffect(notice) {
-        if (notice == "Sent" || notice == "Archived" || notice == "Moved to Trash") {
+        if (notice == "Sent") {
             delay(2200)
             model.notice = null
         }
@@ -177,34 +180,61 @@ internal fun Brev(model: MailModel) {
             if (mailbox) MaterialTheme.colorScheme.background
             else MaterialTheme.colorScheme.surface,
     ) {
-        Column(Modifier.safeDrawingPadding().imePadding()) {
-            if (model.busy && !model.refreshing)
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
-            else Spacer(Modifier.height(3.dp))
-            if (notice != null) {
-                Surface(color = MaterialTheme.colorScheme.inverseSurface) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(notice, Modifier.weight(1f).padding(14.dp), fontSize = 14.sp)
-                        Tool(Icons.Default.Close, "Dismiss") { model.notice = null }
-                    }
-                }
-            }
-            when {
-                !model.accountsLoaded ->
-                    if (!model.busy) {
-                        Column(Modifier.padding(24.dp)) {
-                            Heading("Can't open saved accounts")
-                            Text(
-                                "Unlock your phone and try again. Your saved accounts have not changed.",
-                                Modifier.padding(vertical = 16.dp),
-                            )
-                            Button(onClick = model::loadAccounts) { Text("Retry") }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            Column {
+                if (model.busy && !model.refreshing)
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+                else Spacer(Modifier.height(3.dp))
+                if (notice != null) {
+                    Surface(color = MaterialTheme.colorScheme.inverseSurface) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(notice, Modifier.weight(1f).padding(14.dp), fontSize = 14.sp)
+                            Tool(Icons.Default.Close, "Dismiss") { model.notice = null }
                         }
                     }
-                model.adding || model.accounts.isEmpty() -> AddAccount(model)
-                draft != null -> Composer(model, draft)
-                message != null -> Reader(model, message)
-                else -> Inbox(model, listState)
+                }
+                when {
+                    !model.accountsLoaded ->
+                        if (!model.busy) {
+                            Column(Modifier.padding(24.dp)) {
+                                Heading("Can't open saved accounts")
+                                Text(
+                                    "Unlock your phone and try again. Your saved accounts have not changed.",
+                                    Modifier.padding(vertical = 16.dp),
+                                )
+                                Button(onClick = model::loadAccounts) { Text("Retry") }
+                            }
+                        }
+                    model.adding || model.accounts.isEmpty() -> AddAccount(model)
+                    draft != null -> Composer(model, draft)
+                    message != null -> Reader(model, message)
+                    else -> Inbox(model, listState)
+                }
+            }
+            model.undoable?.let { move ->
+                key(move) {
+                    Snackbar(
+                        modifier =
+                            Modifier.align(Alignment.BottomCenter).padding(12.dp).semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        action = {
+                            TextButton(
+                                onClick = { model.undo(move) },
+                                colors =
+                                    ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                                    ),
+                            ) {
+                                Text("Undo")
+                            }
+                        },
+                    ) {
+                        Text(
+                            if (move.action == SwipeAction.Archive) "Archived" else "Moved to Trash"
+                        )
+                    }
+                }
             }
         }
     }

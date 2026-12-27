@@ -41,6 +41,11 @@ internal class MailClient(
     private val drains = mutableMapOf<String, Mutex>()
     private val queue = mutableListOf<Move>()
     val moving = mutableStateMapOf<String, Move>()
+    var undoable by mutableStateOf<Move?>(null, referentialEqualityPolicy())
+        private set
+
+    private var timeout: Job? = null
+    private val cancelling = mutableSetOf<String>()
     val results = MutableSharedFlow<MoveResult>()
     val updates = MutableSharedFlow<Pair<String, Folder>>()
 
@@ -101,6 +106,7 @@ internal class MailClient(
                 writing.withLock {
                     onDisk { remove(key) }
                     queue.removeAll { it.owner == key }
+                    if (undoable?.owner == key) clearUndo()
                     moving.values.filter { it.owner == key }.forEach { moving.remove(it.key) }
                 }
                 if (account == null) {
@@ -158,12 +164,58 @@ internal class MailClient(
 
     private fun lock(key: String) = requests.getOrPut(key) { Mutex() }
 
+    private fun clearUndo() {
+        timeout?.cancel()
+        timeout = null
+        undoable = null
+    }
+
+    private fun commit(move: Move) {
+        if (undoable !== move) return
+        clearUndo()
+        moveScope.launch { drain(move.owner) }
+    }
+
+    fun undo(move: Move) {
+        if (undoable !== move) return
+        cancelling.add(move.key)
+        clearUndo()
+        moveScope.launch {
+            try {
+                writing.withLock {
+                    if (moving[move.key] !== move) return@launch
+                    onDisk {
+                        saveMoves(
+                            move.owner,
+                            queue.filter { it.owner == move.owner && it !== move },
+                        )
+                    }
+                    queue.remove(move)
+                    moving.remove(move.key)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                results.emit(MoveResult(move, "Could not undo this move."))
+            } finally {
+                cancelling.remove(move.key)
+            }
+            drain(move.owner)
+        }
+    }
+
     // The UI hides the row synchronously. Persist before starting IMAP, independently
     // of the account request lock so rapid swipes survive slow connections.
     fun move(letter: Letter, action: SwipeAction) {
         val move = Move(letter.owner, letter.folder, letter.validity, letter.uid, action)
         if (move.key in moving) return
+        undoable?.let(::commit)
         moving[move.key] = move
+        undoable = move
+        timeout = moveScope.launch {
+            delay(5000)
+            commit(move)
+        }
         moveScope.launch {
             try {
                 writing.withLock {
@@ -174,6 +226,7 @@ internal class MailClient(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                if (undoable === move) clearUndo()
                 moving.remove(move.key)
                 results.emit(MoveResult(move, "Could not save this move."))
                 return@launch
@@ -194,6 +247,8 @@ internal class MailClient(
         drain.withLock {
             while (true) {
                 val move = queue.firstOrNull { it.owner == key } ?: return
+                // Both the Android retry job and foreground sync use this gate.
+                if (undoable === move || move.key in cancelling) return
                 lock(key).withLock {
                     if (moving[move.key] !== move) return
                     val account = accounts.first { it.key == key }

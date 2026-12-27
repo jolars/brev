@@ -268,10 +268,21 @@ class BrevTest {
             cancel()
         }
         ui.runOnIdle { assertTrue(moves.isEmpty()) }
+        for (delete in listOf(true, false)) {
+            inbox.performTouchInput { if (delete) swipeLeft() else swipeRight() }
+            waitFor(if (delete) "Moved to Trash" else "Archived")
+            inbox.assertDoesNotExist()
+            ui.onNodeWithText("Undo").assertIsDisplayed().performClick()
+            waitFor("Inbox message")
+            ui.onNodeWithText("Undo").assertDoesNotExist()
+            assertTrue(moves.isEmpty())
+            assertTrue(store.cache.moves("ada@example.org").isEmpty())
+        }
         inbox.performTouchInput { swipeLeft() }
         try {
-            ui.waitUntil(5000) { moves.isNotEmpty() }
+            ui.waitUntil(9000) { moves.isNotEmpty() }
             inbox.assertDoesNotExist()
+            ui.onNodeWithText("Undo").assertDoesNotExist()
             ui.runOnIdle { assertFalse(model.busy) }
         } finally {
             release.countDown()
@@ -284,10 +295,12 @@ class BrevTest {
         waitFor("Trash message")
         val trash = ui.onNodeWithText("Trash message")
         trash.performTouchInput { swipeLeft() }
+        ui.waitUntil(9000) { moves.size == 2 }
         ui.runOnIdle { assertEquals(2, moves.size) }
         trash.performTouchInput { swipeRight() }
         waitFor("Archived")
         trash.assertDoesNotExist()
+        ui.waitUntil(9000) { moves.size == 3 }
         assertEquals(listOf("delete Inbox 7", "delete Inbox 7", "archive Trash 7"), moves)
         store.save(emptyList())
     }
@@ -336,14 +349,14 @@ class BrevTest {
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isEmpty() }
         ui.runOnIdle { model.setSwipeSettings(model.swipes.copy(right = SwipeAction.None)) }
         ui.onNodeWithText("Two").performTouchInput { swipeRight() }
-        ui.waitUntil(5000) { moves.isNotEmpty() }
+        ui.waitUntil(9000) { moves.isNotEmpty() }
         ui.runOnIdle {
             assertEquals(listOf("archive"), moves)
             model.setSwipeSettings(restored.swipes)
         }
         ui.onNodeWithText("Two").performTouchInput { swipeRight() }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Two").fetchSemanticsNodes().isEmpty() }
-        ui.waitUntil(5000) { moves.size == 2 }
+        ui.waitUntil(9000) { moves.size == 2 }
         assertEquals(listOf("archive", "delete"), moves)
         store.save(emptyList())
     }
@@ -466,6 +479,7 @@ class BrevTest {
         ui.onNodeWithText("Archive").performClick()
         waitFor("Archived")
         ui.onNodeWithText("Conference notes").assertDoesNotExist()
+        ui.waitUntil(9000) { requests.size >= 5 }
         assertEquals(
             listOf("list", "open", "seen", "send", "archive"),
             requests.map { it.getString("op") },

@@ -485,7 +485,10 @@ fun Inbox(model: MailModel, listState: LazyListState) {
             onClick = { if (enabled) model.draft = Draft(owner) },
             icon = { Icon(Icons.Default.Edit, null) },
             text = { Text("Compose") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            modifier =
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(20.dp)
+                    .padding(bottom = if (model.undoable == null) 0.dp else 68.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
         )
