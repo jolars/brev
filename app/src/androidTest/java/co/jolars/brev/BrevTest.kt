@@ -381,7 +381,9 @@ class BrevTest {
         waitFor("Body 3")
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Conversation view").performClick()
+        ui.onNodeWithText("Conversation view").performScrollTo().performClick()
+        ui.onNodeWithText("Conversation view").assertIsOff()
+        ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Plan").assertExists()
         ui.onNodeWithText("Re: Plan").assertExists()
         assertFalse(prefs.getBoolean("conversationView", true))
@@ -493,19 +495,33 @@ class BrevTest {
         ui.onNodeWithText("Inbox").assertIsSelected()
         ui.onNodeWithContentDescription("Search mail").performTextInput("One")
         ui.onNodeWithText("Two").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Settings").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Search mail").assertDoesNotExist()
+        ui.onNodeWithText("Compose").assertDoesNotExist()
+        ui.onNodeWithText("Send delay").performScrollTo().performClick()
+        ui.onNodeWithText("20 seconds").performScrollTo().performClick()
+        ui.onNodeWithText("20 seconds").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("One").assertIsDisplayed()
+        ui.onNodeWithText("Two").assertDoesNotExist()
         ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText("Two").assertIsDisplayed()
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Swipe gestures").performClick()
+        ui.onNodeWithText("Swipe gestures").performScrollTo().performClick()
         val option = isSelectable() and hasAnyAncestor(isDialog())
         ui.onAllNodes(hasText("Archive") and option)[0].performScrollTo().performClick()
         ui.onAllNodes(hasText("Delete") and option)[1].performScrollTo().performClick()
         ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
         ui.runOnIdle {
             assertEquals(SwipeSettings(SwipeAction.Archive, SwipeAction.Delete), model.swipes)
         }
         val restored = createModel()
-        ui.runOnIdle { assertEquals(model.swipes, restored.swipes) }
+        ui.runOnIdle {
+            assertEquals(model.swipes, restored.swipes)
+            assertEquals(SendDelay.Twenty, restored.sendDelay)
+        }
         ui.onNodeWithText("One").performTouchInput { swipeLeft() }
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isEmpty() }
         ui.runOnIdle { model.setSwipeSettings(model.swipes.copy(right = SwipeAction.None)) }

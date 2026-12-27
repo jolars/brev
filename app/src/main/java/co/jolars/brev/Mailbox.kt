@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -19,7 +17,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +25,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -60,275 +56,13 @@ private fun date(time: Long, full: Boolean = false): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Accounts(model: MailModel, close: () -> Unit) {
-    var removing by remember { mutableStateOf<Account?>(null) }
-    ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-            Heading("Accounts")
-            model.accounts.forEach { account ->
-                HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Badge(account.provider)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(account.provider.label, fontWeight = FontWeight.Medium)
-                        Text(account.address, fontSize = 14.sp)
-                    }
-                    Tool(Icons.Default.Close, "Remove ${account.address}") { removing = account }
-                }
-            }
-            HorizontalDivider()
-            TextButton(
-                onClick = {
-                    close()
-                    model.notice = null
-                    model.adding = true
-                }
-            ) {
-                Icon(Icons.Default.Add, null)
-                Text("Add account")
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-        removing?.let { account ->
-            AlertDialog(
-                onDismissRequest = { removing = null },
-                title = { Text("Remove account?") },
-                text = {
-                    Text(
-                        "Remove ${account.address} from this device? Mail on the server will be unchanged."
-                    )
-                },
-                confirmButton = {
-                    TextButton({
-                        close()
-                        model.remove(account)
-                    }) {
-                        Text("Remove")
-                    }
-                },
-                dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TrustedSenders(model: MailModel, close: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Trusted senders") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "Brev loads remote images automatically for these addresses. Images can reveal when you open mail, and sender addresses can be spoofed."
-                )
-                if (model.accounts.all { model.imageTrust.senders(it.key).isEmpty() }) {
-                    Text(
-                        "No trusted senders. Use the three-dot menu in an HTML message to add one.",
-                        Modifier.padding(top = 16.dp),
-                    )
-                }
-                model.accounts.forEach { account ->
-                    val senders = model.imageTrust.senders(account.key)
-                    if (senders.isNotEmpty()) {
-                        Text(
-                            account.address,
-                            Modifier.padding(top = 20.dp, bottom = 8.dp),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        HorizontalDivider()
-                        senders.sorted().forEach { sender ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(sender, Modifier.weight(1f))
-                                Tool(Icons.Default.Close, "Remove $sender", !model.busy) {
-                                    model.trustImages(account.key, sender, false)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(close) { Text("Done") } },
-    )
-}
-
-@Composable
-private fun StorageDialog(model: MailModel, close: () -> Unit) {
-    var settings by remember { mutableStateOf(model.fetchSettings) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Local mail") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "Brev keeps all headers. Choose how much message content to keep offline. The first download can use a lot of data."
-                )
-                IntervalMenu(
-                    "Keep message bodies",
-                    settings.retention,
-                    Retention.entries,
-                    { it.label },
-                ) {
-                    settings = settings.copy(retention = requireNotNull(it))
-                }
-                HorizontalDivider()
-                model.accounts.forEach { account ->
-                    IntervalMenu(
-                        account.address,
-                        settings.bodyOverrides[account.key],
-                        Retention.entries,
-                        { it.label },
-                        settings.retention,
-                    ) { choice ->
-                        val overrides =
-                            if (choice == null) settings.bodyOverrides - account.key
-                            else settings.bodyOverrides + (account.key to choice)
-                        settings = settings.copy(bodyOverrides = overrides)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton({
-                model.setFetchSettings(settings)
-                close()
-            }) {
-                Text("Save")
-            }
-        },
-        dismissButton = { TextButton(close) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun FetchDialog(model: MailModel, close: () -> Unit) {
-    var settings by remember { mutableStateOf(model.fetchSettings) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Automatic fetching") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Android may delay inbox checks to save battery.")
-                IntervalMenu("Default", settings.default, FetchInterval.entries, { it.label }) {
-                    settings = settings.copy(default = requireNotNull(it))
-                }
-                HorizontalDivider()
-                model.accounts.forEach { account ->
-                    IntervalMenu(
-                        account.address,
-                        settings.overrides[account.key],
-                        FetchInterval.entries,
-                        { it.label },
-                        settings.default,
-                    ) { interval ->
-                        val overrides =
-                            if (interval == null) settings.overrides - account.key
-                            else settings.overrides + (account.key to interval)
-                        settings = settings.copy(overrides = overrides)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton({
-                model.setFetchSettings(settings)
-                close()
-            }) {
-                Text("Save")
-            }
-        },
-        dismissButton = { TextButton(close) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun <T> IntervalMenu(
-    label: String,
-    current: T?,
-    choices: List<T>,
-    labelOf: (T) -> String,
-    default: T? = null,
-    choose: (T?) -> Unit,
+fun Inbox(
+    model: MailModel,
+    listState: LazyListState,
+    openDrawer: () -> Unit,
+    inset: Dp,
+    openSettings: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        Column(Modifier.fillMaxWidth().clickable { expanded = true }.padding(vertical = 14.dp)) {
-            Text(label, fontWeight = FontWeight.Medium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    current?.let(labelOf) ?: "Use default (${default?.let(labelOf)})",
-                    Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Icon(Icons.Default.ArrowDropDown, null)
-            }
-        }
-        DropdownMenu(expanded, { expanded = false }) {
-            if (default != null)
-                DropdownMenuItem(
-                    text = { Text("Use default") },
-                    onClick = {
-                        choose(null)
-                        expanded = false
-                    },
-                )
-            choices.forEach { interval ->
-                DropdownMenuItem(
-                    text = { Text(labelOf(interval)) },
-                    onClick = {
-                        choose(interval)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SendDelayDialog(model: MailModel, close: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Send delay") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                Text("Choose how long you have to undo sending an email.")
-                SendDelay.entries.forEach { option ->
-                    val selected = model.sendDelay == option
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                            selected,
-                            role = Role.RadioButton,
-                        ) {
-                            model.chooseSendDelay(option)
-                            close()
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected, onClick = null)
-                        Text(option.label, Modifier.padding(start = 12.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(close) { Text("Cancel") } },
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, inset: Dp) {
-    var sendDelay by rememberSaveable { mutableStateOf(false) }
-    var accounts by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(false) }
-    var gestures by rememberSaveable { mutableStateOf(false) }
-    var trustedSenders by rememberSaveable { mutableStateOf(false) }
-    var storage by remember { mutableStateOf(false) }
-    var fetching by remember { mutableStateOf(false) }
     val search = model.query.isNotBlank()
     val focus = LocalFocusManager.current
     fun clearSearch() {
@@ -340,12 +74,6 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
     val rows by remember(model, listState) { derivedStateOf { model.mailboxRows(exits.keys) } }
     val enabled = !model.busy
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
-    if (accounts) Accounts(model) { accounts = false }
-    if (gestures) SwipeDialog(model) { gestures = false }
-    if (sendDelay) SendDelayDialog(model) { sendDelay = false }
-    if (trustedSenders) TrustedSenders(model) { trustedSenders = false }
-    if (storage) StorageDialog(model) { storage = false }
-    if (fetching) FetchDialog(model) { fetching = false }
     BackHandler(model.query.isNotEmpty()) { clearSearch() }
     Box(Modifier.fillMaxSize()) {
         Column {
@@ -391,66 +119,9 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                         }
                     },
                 )
-                Box {
-                    Tool(Icons.Default.Settings, "Settings", enabled) {
-                        focus.clearFocus()
-                        settings = true
-                    }
-                    DropdownMenu(settings, { settings = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Accounts") },
-                            onClick = {
-                                settings = false
-                                accounts = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Trusted senders") },
-                            onClick = {
-                                settings = false
-                                trustedSenders = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Conversation view") },
-                            trailingIcon = {
-                                Switch(checked = model.threaded, onCheckedChange = null)
-                            },
-                            onClick = {
-                                model.setConversationView(!model.threaded)
-                                settings = false
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Local mail") },
-                            onClick = {
-                                settings = false
-                                storage = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Send delay") },
-                            trailingIcon = { Text(model.sendDelay.label) },
-                            onClick = {
-                                settings = false
-                                sendDelay = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Swipe gestures") },
-                            onClick = {
-                                settings = false
-                                gestures = true
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Automatic fetching") },
-                            onClick = {
-                                settings = false
-                                fetching = true
-                            },
-                        )
-                    }
+                Tool(Icons.Default.Settings, "Settings", enabled) {
+                    focus.clearFocus()
+                    openSettings()
                 }
             }
             Row(

@@ -171,7 +171,13 @@ internal fun Brev(model: MailModel) {
     val density = LocalDensity.current
     var inset by remember { mutableStateOf(0.dp) }
     val listState = key(model.folder, model.selected, model.query) { rememberLazyListState() }
-    val mailbox = !model.adding && model.accounts.isNotEmpty() && draft == null && message == null
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val mailbox =
+        !settingsOpen &&
+            !model.adding &&
+            model.accounts.isNotEmpty() &&
+            draft == null &&
+            message == null
     MailboxDrawer(model, mailbox) { openDrawer ->
         Surface(
             Modifier.fillMaxSize(),
@@ -219,7 +225,8 @@ internal fun Brev(model: MailModel) {
                         model.adding || model.accounts.isEmpty() -> AddAccount(model)
                         draft != null -> Composer(model, draft, inset)
                         message != null -> Reader(model, message, inset)
-                        else -> Inbox(model, listState, openDrawer, inset)
+                        settingsOpen -> Settings(model, inset) { settingsOpen = false }
+                        else -> Inbox(model, listState, openDrawer, inset) { settingsOpen = true }
                     }
                 }
                 Column(
@@ -230,7 +237,12 @@ internal fun Brev(model: MailModel) {
                 ) {
                     val window = model.sendWindow
                     if (window != null) SendCountdown(window)
-                    else if (model.accountsLoaded && !model.adding && model.accounts.isNotEmpty())
+                    else if (
+                        model.accountsLoaded &&
+                            !model.adding &&
+                            model.accounts.isNotEmpty() &&
+                            (mailbox || message != null || draft != null)
+                    )
                         MailActions(model, draft, message)
                     MailSnackbar(model)
                 }
