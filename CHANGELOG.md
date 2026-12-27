@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/jolars/brev/compare/v0.7.0...v0.8.0) (2026-12-27)
+
+### Features
+
+- pin reply, reply all and forward actions over messages ([`966732f`](https://github.com/jolars/brev/commit/966732f964ba010d33ce45c9dc605c907f7a6894))
+- browse each account's IMAP folders in a navigation drawer ([`8d2dc3a`](https://github.com/jolars/brev/commit/8d2dc3a3637ad5ad78927a5c309385ab80da7539))
+
 ## [0.7.0](https://github.com/jolars/brev/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 ### Features
