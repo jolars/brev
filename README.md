@@ -119,9 +119,11 @@ Brev from another app. Review the draft and tap **Send** when ready.
 
 ## Calendar invitations
 
-Opening a message downloads the first calendar part if its transfer size is at
-most 512 KiB. Brev displays the event in your local time and discards the
-temporary file. Background sync skips calendar files.
+Brev reads the first calendar part up to 512 KiB when it downloads a message
+body. It keeps the event details with the encrypted body so you can see the
+invitation offline. Brev discards the original calendar file after reading it.
+With **On demand**, Brev loads the details each time you open the message. Brev
+displays events in your local time.
 
 For a one-time invitation addressed to your account, choose **Accept**,
 **Maybe**, or **Decline** and confirm the email to the organizer. Replying does

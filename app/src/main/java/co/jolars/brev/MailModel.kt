@@ -508,23 +508,28 @@ internal constructor(
         val text = prepared.message
         if (reader !== session) return
         session.bodies[letter.key] = prepared
-        if (!letter.seen) mark(letter, true)
-        val calendar =
-            text.files.firstOrNull { it.mime == "text/calendar" || it.name.endsWith(".ics", true) }
-        if (calendar != null && calendar.size <= 512 * 1024 && reader === session) {
-            val file = retrieve(letter, calendar)
-            try {
-                val invitation =
-                    withContext(Dispatchers.IO) {
-                        runCatching { parseInvitation(file.readText()) }.getOrNull()
+        // A body saved before calendar support can still be displayed immediately.
+        val calendar = if (!text.calendarChecked) text.files.calendarPart() else null
+        if (calendar != null) {
+            val updated =
+                try {
+                    val file = retrieve(letter, calendar)
+                    try {
+                        withContext(Dispatchers.IO) { text.withCalendar(file.readText()) }
+                    } finally {
+                        file.parentFile?.deleteRecursively()
                     }
-                if (reader === session)
-                    session.bodies[letter.key] =
-                        prepared.copy(message = text.copy(invitation = invitation))
-            } finally {
-                file.parentFile?.deleteRecursively()
-            }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            if (reader !== session) return
+            session.bodies[letter.key] =
+                prepared.copy(message = updated ?: text.copy(calendarChecked = true))
+            if (updated != null) client.cacheBody(letter, updated)
         }
+        if (!letter.seen) mark(letter, true)
     }
 
     fun respond(letter: Letter, event: Invitation, choice: ResponseChoice) = work {

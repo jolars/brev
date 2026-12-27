@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 
 const UNAVAILABLE: &str = "Cannot load this message part.";
 const TEXT_LIMIT: u32 = 8 * 1024 * 1024;
+const CALENDAR_LIMIT: u32 = 512 * 1024;
 const FILE_LIMIT: u32 = 32 * 1024 * 1024;
 
 #[derive(Default)]
@@ -112,6 +113,16 @@ impl Parts {
             if let Some(html) = parsed.get("html") {
                 body["html"] = html.clone();
             }
+        }
+        // Use the existing IMAP session. An unreadable invite must not hide the email.
+        if let Some(part) = self.files.iter().find(|part| {
+            part.mime == "text/calendar" || part.name.to_ascii_lowercase().ends_with(".ics")
+        }) && part.size <= CALENDAR_LIMIT
+            && let Ok(bytes) = part
+                .fetch(session, uid)
+                .and_then(|bytes| part.decode(&bytes))
+        {
+            body["calendar"] = json!(String::from_utf8_lossy(&bytes));
         }
         Ok(body)
     }
@@ -329,6 +340,48 @@ mod tests {
             assert!(commands.contains("BODY.PEEK[1]"));
             assert!(commands.contains("BODY.PEEK[2.1]"));
             assert_eq!(commands.matches("BODY.PEEK[").count(), 2);
+        }
+    }
+
+    #[test]
+    fn reads_one_small_invitation_with_the_body() {
+        for single in [true, false] {
+            let sent = Rc::new(RefCell::new(Vec::new()));
+            let structure = r#"(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 5 1)("TEXT" "CALENDAR" NIL NIL NIL "BASE64" 8 1)("APPLICATION" "OCTET-STREAM" ("NAME" "copy.ics") NIL NIL "7BIT" 10) "MIXED")"#;
+            let replies = format!(
+                "* 1 FETCH (UID 42 BODYSTRUCTURE {structure})\r\na2 OK done\r\n* 1 FETCH (UID 42 BODY[1]<0> {{5}}\r\nHello)\r\na3 OK done\r\n* 1 FETCH (UID 42 BODY[2]<0> {{8}}\r\nQkVHSU4=)\r\na4 OK done\r\n"
+            );
+            let response = read(&mut session(&replies, sent.clone()), "42", single).unwrap();
+            let body = if single { &response } else { &response["42"] };
+            assert_eq!(body["body"], "Hello");
+            assert_eq!(body["calendar"], "BEGIN");
+            assert_eq!(body["files"][0]["mime"], "text/calendar");
+            assert_eq!(
+                String::from_utf8_lossy(&sent.borrow())
+                    .matches("BODY.PEEK[")
+                    .count(),
+                2
+            );
+        }
+    }
+
+    #[test]
+    fn oversized_or_missing_calendar_does_not_break_mail() {
+        for size in [524289, 20] {
+            let sent = Rc::new(RefCell::new(Vec::new()));
+            let structure = format!(
+                r#"(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 5 1)("APPLICATION" "OCTET-STREAM" ("NAME" "event.ICS") NIL NIL "7BIT" {size}) "MIXED")"#
+            );
+            let replies = format!(
+                "* 1 FETCH (UID 42 BODYSTRUCTURE {structure})\r\na2 OK done\r\n* 1 FETCH (UID 42 BODY[1]<0> {{5}}\r\nHello)\r\na3 OK done\r\na4 NO unavailable\r\n"
+            );
+            let body = read(&mut session(&replies, sent.clone()), "42", true).unwrap();
+            assert_eq!(body["body"], "Hello");
+            assert!(body.get("calendar").is_none());
+            assert_eq!(
+                String::from_utf8_lossy(&sent.borrow()).contains("BODY.PEEK[2]"),
+                size == 20
+            );
         }
     }
 

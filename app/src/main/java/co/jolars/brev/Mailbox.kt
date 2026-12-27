@@ -519,7 +519,25 @@ private fun ReaderMessage(
             SelectionContainer {
                 Column {
                     MessageImageBanner(message, display)
-                    message?.message?.invitation?.let { InvitationCard(model, letter, it) }
+                    val body = message?.message
+                    if (body?.invitation != null) InvitationCard(model, letter, body.invitation)
+                    else if (
+                        body?.calendarChecked != true &&
+                            (body?.files ?: letter.files).calendarPart() != null &&
+                            failure == null &&
+                            (body != null ||
+                                model.opening ||
+                                key in session.jobs ||
+                                key != model.opened?.key)
+                    ) {
+                        OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                            Text(
+                                "Loading calendar invitation…",
+                                Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                     if (message != null) MessageContent(message, display)
                     else if (
                         failure != null ||

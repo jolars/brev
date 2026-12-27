@@ -150,6 +150,36 @@ class MailCacheTest {
     }
 
     @Test
+    fun upgradesOnlyInvitesAndPrunesDetailsWithTheBody() {
+        val store = cache()
+        val data = page(1..2)
+        val invite = Attachment("2", "meeting.ICS", "application/octet-stream", 300, "")
+        data.getJSONArray("messages").getJSONObject(0).put("files", JSONArray().put(invite.json()))
+        store.put("a", Folder.Inbox, data)
+        val letters = store.local("a", Folder.Inbox)!!.letters
+        letters.forEach { store.body(it, Retention.All, MessageBody("cached")) }
+        val first = letters.single { it.uid == 1L }
+        val (validity, pending) = store.pending("a", Folder.Inbox, Retention.All)!!
+        assertEquals(listOf(1L), pending.map { it.uid })
+        assertEquals("cached", store.body(first, Retention.All)?.text)
+        val calendar =
+            "BEGIN:VCALENDAR\nMETHOD:CANCEL\nBEGIN:VEVENT\nUID:cancel\nEND:VEVENT\nEND:VCALENDAR"
+        val update = JSONObject().put("body", "cached").put("calendar", calendar)
+        store.saveBodies(
+            "a",
+            Folder.Inbox,
+            validity,
+            pending,
+            JSONObject().put("1", update),
+            Retention.All,
+        )
+        assertTrue(cache().body(first, Retention.All)!!.invitation!!.cancelled)
+        assertTrue(store.pending("a", Folder.Inbox, Retention.All)!!.second.isEmpty())
+        store.prune("a", Retention.OnDemand)
+        assertNull(store.body(first, Retention.All))
+    }
+
+    @Test
     fun textRetentionAndRemovalLeaveHeadersUntilAccountRemoval() {
         val cache = cache()
         cache.put("a", Folder.Archive, page(1..2))

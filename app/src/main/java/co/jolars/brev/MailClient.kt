@@ -427,9 +427,17 @@ internal class MailClient(
         }
         if (cached != null)
             return if (cached.files.isEmpty()) cached.copy(files = letter.files) else cached
-        val text = MessageBody.parse(call(letter.owner, letter.request("open")))
+        val data = call(letter.owner, letter.request("open"))
+        val text = withContext(Dispatchers.Default) { MessageBody.parse(data) }
+        cacheBody(letter, text)
+        // A failed calendar fetch can retry on a later open, never twice on this one.
+        return if (!text.calendarChecked && text.files.calendarPart() != null)
+            text.copy(calendarChecked = true)
+        else text
+    }
+
+    suspend fun cacheBody(letter: Letter, text: MessageBody) {
         onDisk { runCatching { body(letter, settings.bodies(letter.owner), text) } }
-        return text
     }
 
     suspend fun page(

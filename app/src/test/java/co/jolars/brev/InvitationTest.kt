@@ -1,6 +1,7 @@
 package co.jolars.brev
 
 import java.time.Instant
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -34,11 +35,17 @@ END:VCALENDAR"""
         assertEquals(Instant.parse("2026-05-03T10:30:00Z"), event.start!!.toInstant())
         assertEquals(event.start.plusHours(1), event.end)
         assertFalse(event.canReply("stranger@example.org"))
-        assertNull(
-            MessageBody("mail", invitation = event).let {
-                MessageBody.decode(it.encode()).invitation
-            }
-        )
+        val body = MessageBody.parse(JSONObject().put("body", "mail").put("calendar", source))
+        assertEquals(event, MessageBody.decode(body.encode()).invitation)
+    }
+
+    @Test
+    fun unsupportedCalendarIsNotRetriedOrAllowedToHideMail() {
+        val body = MessageBody("mail").withCalendar("broken")
+        val saved = MessageBody.decode(body.encode())
+        assertTrue(saved.calendarChecked)
+        assertNull(saved.invitation)
+        assertEquals("mail", saved.text)
     }
 
     @Test

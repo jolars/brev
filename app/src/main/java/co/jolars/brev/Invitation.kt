@@ -4,6 +4,8 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class ResponseChoice(val label: String, val status: String) {
     Accept("Accept", "ACCEPTED"),
@@ -27,6 +29,42 @@ data class Invitation(
 ) {
     val cancelled
         get() = method == "CANCEL"
+
+    internal fun json() =
+        JSONObject()
+            .put("uid", uid)
+            .put("sequence", sequence)
+            .put("method", method)
+            .put("organizer", organizer)
+            .put("attendees", JSONArray(attendees))
+            .put("title", title)
+            .put("location", location)
+            .put("link", link)
+            .put("start", start?.toString())
+            .put("end", end?.toString())
+            .put("allDay", allDay)
+            .put("recurring", recurring)
+
+    companion object {
+        internal fun fromJson(data: JSONObject): Invitation =
+            with(data) {
+                val attendees = getJSONArray("attendees")
+                Invitation(
+                    getString("uid"),
+                    getInt("sequence"),
+                    getString("method"),
+                    getString("organizer"),
+                    List(attendees.length()) { attendees.getString(it) },
+                    getString("title"),
+                    getString("location"),
+                    optString("link").ifEmpty { null },
+                    optString("start").takeIf { it.isNotEmpty() }?.let(ZonedDateTime::parse),
+                    optString("end").takeIf { it.isNotEmpty() }?.let(ZonedDateTime::parse),
+                    getBoolean("allDay"),
+                    getBoolean("recurring"),
+                )
+            }
+    }
 
     fun canReply(address: String) =
         method == "REQUEST" &&

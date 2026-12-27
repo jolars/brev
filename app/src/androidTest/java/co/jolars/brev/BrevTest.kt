@@ -174,6 +174,9 @@ class BrevTest {
         store.cache.remove(account.key)
         store.save(listOf(account))
         store.saveFetch(FetchSettings(retention = Retention.All))
+        val invite = Attachment("2", "meeting.ics", "text/calendar", 120, "")
+        val calendar =
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:meeting\nSUMMARY:Lunch\nDTSTART:20270101T120000Z\nEND:VEVENT\nEND:VCALENDAR"
         val calls = CopyOnWriteArrayList<String>()
         val client =
             MailClient(
@@ -186,7 +189,7 @@ class BrevTest {
                         "inventory" -> JSONObject("""{"validity":5,"ids":[-12]}""")
                         "headers" ->
                             JSONObject(
-                                """{"messages":[{"uid":12,"validity":5,"date":100,"seen":true,"size":150,"subject":"Test","files":[]}],"before":0}"""
+                                """{"messages":[{"uid":12,"validity":5,"date":100,"seen":true,"size":150,"subject":"Test","references":[],"files":[${invite.json()}]}],"before":0}"""
                             )
                         "bodies" ->
                             JSONObject()
@@ -194,6 +197,7 @@ class BrevTest {
                                     "12",
                                     JSONObject()
                                         .put("body", "Saved text")
+                                        .put("calendar", calendar)
                                         .put("html", "<b>Saved text</b>"),
                                 )
                         else -> error("Unexpected request")
@@ -211,7 +215,15 @@ class BrevTest {
             offline.load()
             for (folder in Folder.entries) {
                 val letter = offline.cached(account.key, folder)!!.letters.single()
-                assertEquals(MessageBody("Saved text", "<b>Saved text</b>"), offline.read(letter))
+                assertEquals(
+                    MessageBody(
+                        "Saved text",
+                        "<b>Saved text</b>",
+                        files = listOf(invite),
+                        invitation = parseInvitation(calendar),
+                    ),
+                    offline.read(letter),
+                )
             }
             offline.configure(
                 FetchSettings(

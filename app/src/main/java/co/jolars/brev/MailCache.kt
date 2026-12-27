@@ -10,13 +10,24 @@ import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun List<Attachment>.calendarPart() =
+    firstOrNull { it.mime == "text/calendar" || it.name.endsWith(".ics", true) }
+        ?.takeIf { it.size <= 512 * 1024 }
+
 data class MessageBody(
     val text: String,
     val html: String? = null,
     val files: List<Attachment> = emptyList(),
     val inline: Map<String, String> = emptyMap(),
     val invitation: Invitation? = null,
+    val calendarChecked: Boolean = invitation != null,
 ) {
+    internal fun withCalendar(raw: String) =
+        copy(
+            invitation = runCatching { parseInvitation(raw) }.getOrNull(),
+            calendarChecked = true,
+        )
+
     fun encode(): String {
         val bytes = ByteArrayOutputStream()
         GZIPOutputStream(bytes).bufferedWriter().use {
@@ -25,6 +36,8 @@ data class MessageBody(
                     .put("body", text)
                     .put("html", html)
                     .put("files", JSONArray(files.map { file -> file.json() }))
+                    .put("invitation", invitation?.json())
+                    .put("calendarChecked", calendarChecked)
                     .toString()
             )
         }
@@ -34,12 +47,17 @@ data class MessageBody(
     companion object {
         private const val PREFIX = "\u0000brev-body-1:"
 
-        fun parse(json: JSONObject) =
-            MessageBody(
-                json.getString("body"),
-                json.optString("html").takeIf { it.isNotBlank() },
-                json.optJSONArray("files")?.objects()?.map { Attachment.parse(it) }.orEmpty(),
-            )
+        fun parse(json: JSONObject): MessageBody {
+            val body =
+                MessageBody(
+                    json.getString("body"),
+                    json.optString("html").takeIf { it.isNotBlank() },
+                    json.optJSONArray("files")?.objects()?.map { Attachment.parse(it) }.orEmpty(),
+                    invitation = json.optJSONObject("invitation")?.let(Invitation::fromJson),
+                    calendarChecked = json.optBoolean("calendarChecked"),
+                )
+            return if (json.has("calendar")) body.withCalendar(json.getString("calendar")) else body
+        }
 
         fun decode(value: String): MessageBody {
             if (!value.startsWith(PREFIX)) return MessageBody(value)
@@ -308,8 +326,22 @@ internal class MailCache(
                 rows(file).mapNotNull { row ->
                     val date = row.optLong("date")
                     val uid = row.getLong("uid")
-                    if (!retention.includes(date) || bodyFile(dir, uid, date).exists()) null
-                    else BodyTarget(uid, date, row.optLong("size"))
+                    if (!retention.includes(date)) return@mapNotNull null
+                    val file = bodyFile(dir, uid, date)
+                    if (file.exists()) {
+                        // Older bodies lack event details. Only revisit mail with an invitation.
+                        val files = row.optJSONArray("files")?.objects().orEmpty()
+                        if (
+                            files.isEmpty() ||
+                                files.map(Attachment::parse).calendarPart() == null ||
+                                runCatching {
+                                        read(file)?.let(MessageBody::decode)?.calendarChecked
+                                    }
+                                    .getOrNull() == true
+                        )
+                            return@mapNotNull null
+                    }
+                    BodyTarget(uid, date, row.optLong("size"))
                 }
             }
         return dir.name.toLong() to targets
