@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/jolars/brev/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+### Features
+
+- render HTML mail with per-message image consent ([`a25408a`](https://github.com/jolars/brev/commit/a25408a17641874afcfe39fe14e7e758617c7e59))
+- cache mailbox headers and retain plain text for offline reading ([`b24dbf6`](https://github.com/jolars/brev/commit/b24dbf65bd5201f1d9cdf346ff6da6f1bfb9b1d2))
+- simplify the mailbox header with inline search and settings ([`568ce5f`](https://github.com/jolars/brev/commit/568ce5f229c5ef03c433b577ddff9cacdd9db171))
+
 ## [0.5.0](https://github.com/jolars/brev/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 ### Features
