@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/jolars/brev/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+### Features
+
+- schedule inbox checks with per-account overrides ([`1ddaf32`](https://github.com/jolars/brev/commit/1ddaf328717d632d03debbfc16d3a8dba7ab13bb))
+- add configurable message swipes and a Trash folder ([`08050b3`](https://github.com/jolars/brev/commit/08050b3bddbcfdd30cde6692b783d7628989adb5))
+
 ## [0.4.0](https://github.com/jolars/brev/compare/v0.3.1...v0.4.0) (2026-12-26)
 
 ### Breaking changes
