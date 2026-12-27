@@ -481,10 +481,43 @@ internal constructor(
         if (opened?.key == letter.key) body = message.copy(inline = inline)
     }
 
+    fun replyAll(letter: Letter) = work {
+        val fresh = client.withRecipients(letter)
+        if (opened?.key != letter.key) return@work
+        val reply = Draft.replyAll(fresh, accounts.map { it.key })
+        if (reply.to.isBlank()) throw MailFailure("No other recipients to reply to.")
+        opened = fresh
+        draft = reply
+    }
+
     fun send(message: Draft) = work {
+        if (message.files.size + message.forwarded.size > 32)
+            throw MailFailure("Choose at most 32 files.")
         val result =
             app.withUploads(message.files) { files ->
-                client.call(message.from, message.request(files))
+                val temporary = mutableListOf<File>()
+                try {
+                    var remaining = UPLOAD_LIMIT
+                    for (attachment in message.forwarded) {
+                        if (attachment.size > DOWNLOAD_LIMIT)
+                            throw MailFailure("Remove oversized attachments before forwarding.")
+                        val file = retrieve(requireNotNull(message.forwardSource), attachment)
+                        temporary.add(file)
+                        remaining -= file.length()
+                        if (remaining < 0) throw MailFailure("Attachments exceed 20 MiB.")
+                        files.put(
+                            JSONObject()
+                                .put("path", file.absolutePath)
+                                .put("name", attachment.name)
+                                .put("mime", attachment.mime)
+                        )
+                    }
+                    client.call(message.from, message.request(files))
+                } finally {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        temporary.forEach { it.parentFile?.deleteRecursively() }
+                    }
+                }
             }
         draft = null
         notice = result.optString("warning", "Sent")

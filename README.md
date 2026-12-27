@@ -30,6 +30,16 @@ returns, even if automatic fetching is off. The destination folder shows the
 message after it syncs. If the server rejects a move, the message reappears in
 its original folder.
 
+## Reply and forward
+
+Use the floating buttons at the bottom of a message to reply, reply to all, or
+forward. **Reply all** fills in the original reply address and the visible
+**To** and **Cc** recipients, excluding your connected addresses. Review or edit
+the lists before sending. Separate addresses with commas.
+
+Forwarding includes the original text and regular attachments. Remove any files
+you don't want to send. Brev fetches the remaining files when you tap **Send**.
+
 ## Choose a recipient
 
 Tap **To** to see recent correspondents from the sending account. Select
@@ -131,13 +141,12 @@ Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 
 ## Current limits
 
-Brev supports one recipient per message. You can attach up to 32 files totaling
-20 MiB. Your provider may set a lower limit. Incoming messages have no total
-size limit. Brev reads each text part up to 8 MiB and downloads individual
-attachments up to 32 MiB in their encoded form. Embedded images can total 8 MiB
-per message. Brev has no notifications. Unsent drafts live in memory and can be
-lost if Android stops the app. Archiving and deleting require IMAP MOVE and an
-existing destination folder.
+You can attach up to 32 files totaling 20 MiB. Your provider may set a lower
+limit. Incoming messages have no total size limit. Brev reads each text part up
+to 8 MiB and downloads individual attachments up to 32 MiB in their encoded
+form. Embedded images can total 8 MiB per message. Brev has no notifications.
+Unsent drafts live in memory and can be lost if Android stops the app. Archiving
+and deleting require IMAP MOVE and an existing destination folder.
 
 ## Install and update
 

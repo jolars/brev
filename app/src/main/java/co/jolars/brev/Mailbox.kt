@@ -527,41 +527,88 @@ fun Reader(model: MailModel, letter: Letter) {
         }
     }
     HorizontalDivider()
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-        SelectionContainer {
-            Column {
-                Text(
-                    letter.title,
-                    fontSize = 25.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
-                    Modifier.padding(top = 22.dp),
-                    fontWeight = FontWeight.Medium,
-                )
-                if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
-                Text(
-                    date(letter.time, true),
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                HorizontalDivider(Modifier.padding(vertical = 20.dp))
-                val message = model.body
-                message?.invitation?.let { InvitationCard(model, letter, it) }
-                if (message != null) MessageContent(message, letter.key)
-                else Text(if (model.busy) "Loading…" else "Message unavailable", fontSize = 17.sp)
+    val actionInset = if (model.undoable == null) 16.dp else 84.dp
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = actionInset + 84.dp)
+        ) {
+            SelectionContainer {
+                Column {
+                    Text(
+                        letter.title,
+                        fontSize = 25.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
+                        Modifier.padding(top = 22.dp),
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
+                    Text(
+                        date(letter.time, true),
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 20.dp))
+                    val message = model.body
+                    message?.invitation?.let { InvitationCard(model, letter, it) }
+                    if (message != null) MessageContent(message, letter.key)
+                    else
+                        Text(
+                            if (model.busy) "Loading…" else "Message unavailable",
+                            fontSize = 17.sp,
+                        )
+                }
             }
+            model.body?.let { MessageFiles(model, letter, it) }
         }
-        model.body?.let { MessageFiles(model, letter, it) }
-        if (letter.folder != Folder.Sent) {
-            OutlinedButton(
-                { model.draft = Draft.replyTo(letter) },
-                Modifier.fillMaxWidth().padding(top = 24.dp),
-                enabled = !model.busy && letter.reply.isNotBlank(),
+        val colors = MaterialTheme.colorScheme
+        val enabled = !model.busy
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = actionInset),
+            shape = CircleShape,
+            color = colors.inverseSurface,
+            contentColor = colors.inverseOnSurface,
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Reply")
+                IconButton(
+                    onClick = { model.draft = Draft.replyTo(letter) },
+                    enabled =
+                        enabled &&
+                            (if (letter.folder == Folder.Sent) letter.address else letter.reply)
+                                .isNotBlank(),
+                ) {
+                    Icon(painterResource(R.drawable.reply), "Reply")
+                }
+                TextButton(
+                    onClick = { model.replyAll(letter) },
+                    enabled = enabled,
+                    colors =
+                        ButtonDefaults.textButtonColors(contentColor = colors.inverseOnSurface),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(painterResource(R.drawable.reply_all), null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Reply all")
+                }
+                IconButton(
+                    onClick = {
+                        model.body?.let {
+                            model.draft = Draft.forward(letter, it, date(letter.time, true))
+                        }
+                    },
+                    enabled = enabled && model.body != null,
+                ) {
+                    Icon(painterResource(R.drawable.forward), "Forward")
+                }
             }
         }
     }
@@ -571,12 +618,14 @@ fun Reader(model: MailModel, letter: Letter) {
 fun Composer(model: MailModel, draft: Draft) {
     var owner by remember { mutableStateOf(draft.from) }
     var recipient by remember { mutableStateOf(draft.to) }
+    var cc by remember { mutableStateOf(draft.cc) }
     var subject by remember { mutableStateOf(draft.subject) }
     var body by remember { mutableStateOf(draft.body) }
     var switcher by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     fun update() {
-        model.draft = Draft(owner, recipient, subject, body, draft.parent, draft.files)
+        model.draft =
+            draft.copy(from = owner, to = recipient, cc = cc, subject = subject, body = body)
     }
     fun close() {
         if (model.busy) return
@@ -601,7 +650,17 @@ fun Composer(model: MailModel, draft: Draft) {
             Text("New message", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             AttachButton(model)
             Button(
-                { model.send(Draft(owner, recipient, subject, body, draft.parent, draft.files)) },
+                {
+                    model.send(
+                        draft.copy(
+                            from = owner,
+                            to = recipient,
+                            cc = cc,
+                            subject = subject,
+                            body = body,
+                        )
+                    )
+                },
                 enabled =
                     !model.busy &&
                         recipient.isNotBlank() &&
@@ -690,6 +749,12 @@ fun Composer(model: MailModel, draft: Draft) {
             RecipientField(model, owner, recipient) {
                 recipient = it
                 update()
+            }
+            cc?.let { value ->
+                RecipientField(model, owner, value, label = "Cc") {
+                    cc = it
+                    update()
+                }
             }
             field("Subject", subject, KeyboardOptions.Default) { subject = it }
             DraftFiles(model, draft)

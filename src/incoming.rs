@@ -85,15 +85,24 @@ fn summary(header: &[u8], sent: bool) -> Value {
         return json!({});
     };
     let person = if sent { msg.to() } else { msg.from() }.and_then(|a| a.first());
-    let reply = msg
-        .reply_to()
-        .or_else(|| msg.from())
-        .and_then(|a| a.first())
-        .and_then(|a| a.address());
+    let addresses = |list: Option<&mail_parser::Address<'_>>| {
+        list.into_iter()
+            .flat_map(|list| list.iter())
+            .filter_map(|a| a.address())
+            .filter(|value| {
+                !value.contains([',', '\n', '\r']) && value.parse::<lettre::Address>().is_ok()
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let reply = addresses(msg.reply_to().or_else(|| msg.from()));
     json!({
         "name":person.and_then(|a|a.name()).unwrap_or_default(),
         "address":person.and_then(|a|a.address()).unwrap_or_default(),
-        "reply":reply.unwrap_or_default(),
+        "reply":reply.first().map_or("",String::as_str),
+        "replyTo":reply,
+        "to":addresses(msg.to()),
+        "cc":addresses(msg.cc()),
         "subject":msg.subject().unwrap_or_default(),
         "date":msg.date().map(|d|d.to_timestamp()).unwrap_or_default(),
         "parent":msg.message_id().unwrap_or_default()
@@ -443,10 +452,13 @@ mod tests {
 
     #[test]
     fn header_decoding_and_reply_identity() {
-        let raw=b"From: Ada <a@example.org>\r\nTo: b@example.org\r\nReply-To: team@example.org\r\nSubject: =?utf-8?Q?H=C3=A4lsning?=\r\nMessage-ID: <xyz@a>\r\n\r\n";
+        let raw=b"From: Ada <a@example.org>\r\nTo: b@example.org, c@example.org\r\nCc: d@example.org\r\nBcc: secret@example.org\r\nReply-To: team@example.org\r\nSubject: =?utf-8?Q?H=C3=A4lsning?=\r\nMessage-ID: <xyz@a>\r\n\r\n";
         let row = summary(raw, false);
         assert_eq!(row["subject"], "Hälsning");
         assert_eq!(row["name"], "Ada");
+        assert_eq!(row["to"], json!(["b@example.org", "c@example.org"]));
+        assert_eq!(row["cc"], json!(["d@example.org"]));
+        assert!(!row.to_string().contains("secret@example.org"));
         assert_eq!(row["reply"], "team@example.org");
         assert_eq!(row["parent"], "xyz@a");
         assert_eq!(summary(raw, true)["address"], "b@example.org");

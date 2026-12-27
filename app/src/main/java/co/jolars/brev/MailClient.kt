@@ -320,6 +320,26 @@ internal class MailClient(
         }
     }
 
+    // Older cached headers predate To and Cc. Upgrade just this message on demand.
+    suspend fun withRecipients(letter: Letter): Letter {
+        if (letter.recipients != null) return letter
+        return lock(letter.owner).withLock {
+            val payload =
+                JSONObject()
+                    .put("op", "headers")
+                    .put("folder", letter.folder.name)
+                    .put("validity", letter.validity)
+                    .put("uids", JSONArray(listOf(letter.uid)))
+            val data = request(accounts.first { it.key == letter.owner }, payload)
+            val fresh =
+                Page.parse(letter.owner, letter.folder, data).letters.singleOrNull {
+                    it.key == letter.key && it.recipients != null
+                } ?: throw MailFailure("Could not load the original recipients.")
+            onDisk { runCatching { put(letter.owner, letter.folder, data) } }
+            fresh
+        }
+    }
+
     suspend fun read(letter: Letter): MessageBody {
         val cached = onDisk {
             runCatching { body(letter, settings.bodies(letter.owner)) }.getOrNull()

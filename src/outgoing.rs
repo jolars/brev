@@ -19,14 +19,16 @@ pub(super) struct Upload {
 
 fn message(
     from: &str,
-    to: &str,
+    recipients: (&str, &str),
     subject: &str,
     body: String,
     parent: Option<String>,
     files: Vec<Upload>,
     calendar: Option<String>,
 ) -> Result<Message> {
-    if to.contains(['\n', '\r'])
+    let (to, cc) = recipients;
+    if cc.contains(['\n', '\r'])
+        || to.contains(['\n', '\r'])
         || subject.contains(['\n', '\r'])
         || (body.trim().is_empty() && files.is_empty())
     {
@@ -37,11 +39,26 @@ fn message(
             from.parse::<Mailbox>()
                 .map_err(|_| "Check your email address.")?,
         )
-        .to(to
-            .trim()
-            .parse::<Mailbox>()
-            .map_err(|_| "Enter one valid recipient.")?)
         .subject(subject);
+    let mut seen = std::collections::HashSet::new();
+    for (field, copy) in [(to, false), (cc, true)] {
+        if copy && field.trim().is_empty() {
+            continue;
+        }
+        for value in field.split(',') {
+            let recipient = value
+                .trim()
+                .parse::<Mailbox>()
+                .map_err(|_| "Check the recipient addresses.")?;
+            if seen.insert(recipient.email.to_string().to_lowercase()) {
+                builder = if copy {
+                    builder.cc(recipient)
+                } else {
+                    builder.to(recipient)
+                };
+            }
+        }
+    }
     if let Some(id) = parent.filter(|s| {
         !s.is_empty()
             && s.is_ascii()
@@ -166,14 +183,22 @@ pub(super) fn check_sent_folder(account: &Account) -> Result<()> {
 
 pub(super) fn send(
     account: &Account,
-    to: &str,
+    recipients: (&str, &str),
     subject: &str,
     body: String,
     parent: Option<String>,
     files: Vec<Upload>,
     calendar: Option<String>,
 ) -> Result<Value> {
-    let msg = message(&account.address, to, subject, body, parent, files, calendar)?;
+    let msg = message(
+        &account.address,
+        recipients,
+        subject,
+        body,
+        parent,
+        files,
+        calendar,
+    )?;
     let smtp = match account.provider {
         Provider::Ku => {
             ews(account, "CreateItem", &envelope(&msg.formatted()))?;
@@ -209,7 +234,7 @@ mod tests {
     fn reply_survives_ews_encoding() {
         let msg = message(
             "a@example.org",
-            "b@example.org",
+            ("b@example.org", ""),
             "Re: Tea & <coffee>",
             "Hälsningar".into(),
             Some("123@example.org".into()),
@@ -243,7 +268,7 @@ mod tests {
             .collect();
         let message = message(
             "a@example.org",
-            "b@example.org",
+            ("b@example.org", ""),
             "Test",
             "Hello".into(),
             Some("id@example.org".into()),
@@ -269,7 +294,7 @@ mod tests {
     fn calendar_reply_is_an_alternative() {
         let message = message(
             "a@example.org",
-            "b@example.org",
+            ("b@example.org", ""),
             "Accepted",
             "Yes".into(),
             None,
@@ -284,11 +309,32 @@ mod tests {
         assert!(raw.contains("METHOD:REPLY"));
     }
     #[test]
+    fn reply_all_addresses_are_visible_and_unique() {
+        let msg = message(
+            "a@example.org",
+            (
+                "b@example.org, c@example.org",
+                "B@example.org, d@example.org",
+            ),
+            "Hello",
+            "Reply".into(),
+            None,
+            vec![],
+            None,
+        )
+        .unwrap();
+        let data = msg.formatted();
+        let parsed = mail_parser::MessageParser::default().parse(&data).unwrap();
+        assert_eq!(parsed.to().unwrap().iter().count(), 2);
+        assert_eq!(parsed.cc().unwrap().iter().count(), 1);
+        assert_eq!(msg.envelope().to().len(), 3);
+    }
+    #[test]
     fn reject_header_injection() {
         assert!(
             message(
                 "a@example.org",
-                "b@example.org",
+                ("b@example.org", ""),
                 "Hey\r\nBcc: other@example.org",
                 "hi".into(),
                 None,

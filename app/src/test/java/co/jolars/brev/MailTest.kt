@@ -186,6 +186,40 @@ class MailTest {
     }
 
     @Test
+    fun replyAllKeepsCopiesAndExcludesOwnAddresses() {
+        val headers =
+            MessageRecipients(
+                listOf("team@example.org"),
+                listOf("me@example.org", "Co@example.org"),
+                listOf("co@example.org", "other@example.org", "cc@example.org"),
+            )
+        val source = letter.copy(owner = "me@example.org", recipients = headers)
+        val reply = Draft.replyAll(source, listOf("OTHER@example.org"))
+        assertEquals("team@example.org, Co@example.org", reply.to)
+        assertEquals("cc@example.org", reply.request().getString("cc"))
+        assertEquals(source.parent, reply.parent)
+        assertEquals(
+            "Co@example.org",
+            Draft.replyAll(source.copy(folder = Folder.Sent), emptyList()).to,
+        )
+        assertNull(Draft.replyTo(source).cc)
+    }
+
+    @Test
+    fun forwardStartsANewThreadWithRemovableFiles() {
+        val file = Attachment("2", "report.pdf", "application/pdf", 321, "")
+        val image = Attachment("3", "logo.png", "image/png", 42, "logo")
+        val forward =
+            Draft.forward(letter, MessageBody("Minutes", files = listOf(file, image)), "Monday")
+        assertTrue(forward.to.isEmpty())
+        assertTrue(forward.parent.isEmpty())
+        assertTrue(forward.subject.startsWith("Fwd:"))
+        assertTrue(forward.body.endsWith("Minutes"))
+        assertEquals(listOf(file), forward.forwarded)
+        assertEquals(letter, forward.forwardSource)
+    }
+
+    @Test
     fun replyPreservesAccountThreadAndRecipient() {
         val reply = Draft.replyTo(letter)
         assertEquals("team@example.org", reply.to)

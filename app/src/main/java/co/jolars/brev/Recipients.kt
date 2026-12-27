@@ -111,6 +111,7 @@ internal fun RecipientField(
     model: MailModel,
     owner: String,
     inputAddress: String,
+    label: String = "To",
     change: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -125,7 +126,8 @@ internal fun RecipientField(
             declined = !it
         }
     fun select(address: String) {
-        change(address)
+        val previous = inputAddress.substringBeforeLast(',', "").trim()
+        change(if (previous.isBlank()) address else "$previous, $address")
         focus.clearFocus()
     }
     val picker =
@@ -150,7 +152,7 @@ internal fun RecipientField(
                     if (focused) allowed = context.canReadContacts()
                 }
                 .padding(vertical = 16.dp),
-            singleLine = true,
+            maxLines = 4,
             enabled = !model.busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             textStyle =
@@ -161,7 +163,7 @@ internal fun RecipientField(
             decorationBox = { input ->
                 Row {
                     Text(
-                        "To",
+                        label,
                         Modifier.width(64.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -179,7 +181,10 @@ internal fun RecipientField(
                 }
             },
         ) {
-            Icon(painterResource(R.drawable.contacts), "Choose email address")
+            Icon(
+                painterResource(R.drawable.contacts),
+                if (label == "To") "Choose email address" else "Choose Cc address",
+            )
         }
     }
     if (focused && !model.busy) {
@@ -187,7 +192,7 @@ internal fun RecipientField(
             key(owner) {
                 produceState<List<Recipient>>(emptyList()) { value = model.recentRecipients(owner) }
             }
-        val term = inputAddress.trim()
+        val term = inputAddress.substringAfterLast(',').trim()
         val contacts by
             key(term, allowed) {
                 produceState<List<Recipient>>(emptyList()) {

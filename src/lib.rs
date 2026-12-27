@@ -124,6 +124,8 @@ enum Action {
     },
     Send {
         to: String,
+        #[serde(default)]
+        cc: String,
         subject: String,
         body: String,
         parent: Option<String>,
@@ -152,12 +154,21 @@ fn handle(input: &str) -> Result<Value> {
     match action {
         Action::Send {
             to,
+            cc,
             subject,
             body,
             parent,
             files,
             calendar,
-        } => outgoing::send(&account, &to, &subject, body, parent, files, calendar),
+        } => outgoing::send(
+            &account,
+            (&to, &cc),
+            &subject,
+            body,
+            parent,
+            files,
+            calendar,
+        ),
         _ => incoming::run(&account, action),
     }
 }

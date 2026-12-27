@@ -217,6 +217,17 @@ internal fun FileDetails(name: String, mime: String, size: Long?, modifier: Modi
 
 @Composable
 internal fun DraftFiles(model: MailModel, draft: Draft) {
+    draft.forwarded.forEach { file ->
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FileDetails(file.name, file.mime, file.size, Modifier.weight(1f))
+            Tool(Icons.Default.Close, "Remove " + file.name, !model.busy) {
+                model.draft = draft.copy(forwarded = draft.forwarded - file)
+            }
+        }
+    }
     draft.files.forEach { file ->
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),

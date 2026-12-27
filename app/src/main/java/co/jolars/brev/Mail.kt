@@ -98,6 +98,23 @@ class Account(val provider: Provider, val address: String, val login: String, va
     }
 }
 
+data class MessageRecipients(
+    val replyTo: List<String>,
+    val to: List<String>,
+    val cc: List<String>,
+) {
+    companion object {
+        fun parse(row: JSONObject): MessageRecipients? {
+            if (!row.has("to")) return null
+            fun addresses(key: String): List<String> {
+                val values = row.optJSONArray(key) ?: return emptyList()
+                return List(values.length()) { values.getString(it) }
+            }
+            return MessageRecipients(addresses("replyTo"), addresses("to"), addresses("cc"))
+        }
+    }
+}
+
 data class Letter(
     val owner: String,
     val folder: Folder,
@@ -112,6 +129,7 @@ data class Letter(
     val seen: Boolean,
     val size: Long,
     val files: List<Attachment> = emptyList(),
+    val recipients: MessageRecipients? = null,
 ) {
     val key
         get() = "$owner/$folder/$validity/$uid"
@@ -141,12 +159,16 @@ data class Draft(
     val body: String = "",
     val parent: String = "",
     val files: List<SelectedFile> = emptyList(),
+    val cc: String? = null,
+    val forwardSource: Letter? = null,
+    val forwarded: List<Attachment> = emptyList(),
 ) {
     fun request(uploads: JSONArray = JSONArray()) =
         JSONObject()
             .put("op", "send")
             .put("files", uploads)
             .put("to", to.trim())
+            .put("cc", cc?.trim().orEmpty())
             .put("subject", subject)
             .put("body", body)
             .put("parent", parent)
@@ -156,7 +178,60 @@ data class Draft(
             val subject =
                 if (letter.subject.startsWith("Re:", true)) letter.subject
                 else "Re: ${letter.subject}"
-            return Draft(letter.owner, letter.reply, subject, parent = letter.parent)
+            val target =
+                if (letter.folder == Folder.Sent) letter.address
+                else
+                    letter.recipients?.replyTo?.joinToString(", ").orEmpty().ifBlank {
+                        letter.reply
+                    }
+            return Draft(letter.owner, target, subject, parent = letter.parent)
+        }
+
+        fun replyAll(letter: Letter, accounts: List<String>): Draft {
+            val headers = requireNotNull(letter.recipients)
+            val used = (accounts + letter.owner).map { it.lowercase() }.toMutableSet()
+            fun unique(address: String) = address.isNotBlank() && used.add(address.lowercase())
+            val reply =
+                if (letter.folder == Folder.Sent) emptyList()
+                else headers.replyTo.ifEmpty { listOf(letter.reply) }
+            val to = (reply + headers.to).filter(::unique).toMutableList()
+            val cc = headers.cc.filter(::unique).toMutableList()
+            if (to.isEmpty() && cc.isNotEmpty()) to.add(cc.removeAt(0))
+            return replyTo(letter).copy(to = to.joinToString(", "), cc = cc.joinToString(", "))
+        }
+
+        fun forward(letter: Letter, message: MessageBody, date: String): Draft {
+            val subject =
+                if (letter.subject.startsWith("Fwd:", true)) letter.subject
+                else "Fwd: " + letter.subject
+            val body = buildString {
+                appendLine()
+                appendLine()
+                appendLine("---------- Forwarded message ----------")
+                appendLine(
+                    "From: " +
+                        when {
+                            letter.folder == Folder.Sent -> letter.owner
+                            letter.name.isBlank() -> letter.address
+                            else -> letter.name + " <" + letter.address + ">"
+                        }
+                )
+                if (date.isNotBlank()) appendLine("Date: " + date)
+                appendLine("Subject: " + letter.subject)
+                letter.recipients?.let {
+                    if (it.to.isNotEmpty()) appendLine("To: " + it.to.joinToString(", "))
+                    if (it.cc.isNotEmpty()) appendLine("Cc: " + it.cc.joinToString(", "))
+                }
+                appendLine()
+                append(message.text)
+            }
+            return Draft(
+                letter.owner,
+                subject = subject,
+                body = body,
+                forwardSource = letter,
+                forwarded = message.files.filterNot { it.embedded },
+            )
         }
     }
 }
@@ -199,6 +274,7 @@ class Page(val letters: List<Letter>, val before: Int) {
                             ?.objects()
                             ?.map { Attachment.parse(it) }
                             .orEmpty(),
+                        MessageRecipients.parse(row),
                     )
                 },
                 data.getInt("before"),
