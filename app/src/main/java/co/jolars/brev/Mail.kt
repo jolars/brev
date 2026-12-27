@@ -79,6 +79,7 @@ data class Letter(
     val time: Long,
     val seen: Boolean,
     val size: Long,
+    val files: List<Attachment> = emptyList(),
 ) {
     val key
         get() = "$owner/$folder/$validity/$uid"
@@ -101,16 +102,18 @@ data class Letter(
         listOf(name, address, subject, owner).any { it.contains(query, true) }
 }
 
-class Draft(
+data class Draft(
     val from: String,
     val to: String = "",
     val subject: String = "",
     val body: String = "",
     val parent: String = "",
+    val files: List<SelectedFile> = emptyList(),
 ) {
-    fun request() =
+    fun request(uploads: JSONArray = JSONArray()) =
         JSONObject()
             .put("op", "send")
+            .put("files", uploads)
             .put("to", to.trim())
             .put("subject", subject)
             .put("body", body)
@@ -160,6 +163,10 @@ class Page(val letters: List<Letter>, val before: Int) {
                         row.optLong("date") * 1000,
                         row.getBoolean("seen"),
                         row.optLong("size"),
+                        row.optJSONArray("files")
+                            ?.objects()
+                            ?.map { Attachment.parse(it) }
+                            .orEmpty(),
                     )
                 },
                 data.getInt("before"),

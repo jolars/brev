@@ -121,7 +121,7 @@ fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) 
     let batch = session
         .fetch(
             format!("{start}:{end}"),
-            "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])",
+            "(UID FLAGS RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER])",
         )
         .map_err(|_| "Cannot load message headers.")?;
     Ok(header_page(
@@ -143,6 +143,7 @@ fn header_page(batch: &[imap::types::Fetch], validity: u32, folder: Folder, befo
         row["validity"] = json!(validity);
         row["seen"] = json!(item.flags().contains(&Flag::Seen));
         row["size"] = json!(item.size);
+        row["files"] = crate::parts::files(item);
         messages.push(row);
     }
     messages.sort_by_key(|row| std::cmp::Reverse(row["uid"].as_u64()));
@@ -194,7 +195,7 @@ fn move_message(
     Ok(json!({}))
 }
 
-fn message_body(bytes: &[u8]) -> Result<Value> {
+pub(super) fn message_body(bytes: &[u8]) -> Result<Value> {
     let msg = MessageParser::default()
         .parse(bytes)
         .ok_or("Could not decode the message.")?;
@@ -275,24 +276,14 @@ fn download(
     )?;
     if !bodies {
         let batch = session
-            .uid_fetch(set, "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])")
+            .uid_fetch(
+                set,
+                "(UID FLAGS RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER])",
+            )
             .map_err(|_| REFRESH)?;
         return Ok(header_page(&batch, validity, folder, 0));
     }
-    let mut texts = serde_json::Map::new();
-    let batch = session
-        .uid_fetch(set, "(UID RFC822.SIZE BODY.PEEK[]<0.8388608>)")
-        .map_err(|_| REFRESH)?;
-    for item in batch.iter() {
-        if let (Some(uid), Some(bytes)) = (item.uid, item.body())
-            && uids.contains(&uid)
-            && item.size.is_some_and(|size| size as usize == bytes.len())
-            && let Ok(body) = message_body(bytes)
-        {
-            texts.insert(uid.to_string(), body);
-        }
-    }
-    Ok(Value::Object(texts))
+    crate::parts::read(session, &set, false)
 }
 
 pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
@@ -326,17 +317,15 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
         Action::List { folder, before } => list(&mut session, account.provider, folder, before),
         Action::Open { id } => {
             let uid = select(&mut session, account.provider, &id, false)?;
-            let batch = session
-                .uid_fetch(uid, "(UID RFC822.SIZE BODY.PEEK[]<0.8388608>)")
-                .map_err(|_| REFRESH)?;
-            let msg = batch
-                .iter()
-                .find(|f| f.uid == Some(id.uid))
-                .ok_or(REFRESH)?;
-            if msg.size.is_some_and(|s| s > 8 * 1024 * 1024) {
-                return Err("This message exceeds the 8 MiB reading limit.");
-            }
-            message_body(msg.body().ok_or(REFRESH)?)
+            crate::parts::read(&mut session, &uid, true)
+        }
+        Action::Attachment {
+            id,
+            section,
+            destination,
+        } => {
+            select(&mut session, account.provider, &id, false)?;
+            crate::parts::download(&mut session, id.uid, &section, &destination)
         }
         Action::Seen { id, seen } => {
             let uid = select(&mut session, account.provider, &id, true)?;
@@ -459,7 +448,10 @@ mod live {
             .map_err(|_| "Search failed.")?;
         let uid = *hits.iter().next().ok_or("Test message is absent.")?;
         let batch = session
-            .uid_fetch(uid.to_string(), "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER])")
+            .uid_fetch(
+                uid.to_string(),
+                "(UID FLAGS RFC822.SIZE BODYSTRUCTURE BODY.PEEK[HEADER])",
+            )
             .map_err(|_| REFRESH)?;
         let row = batch
             .iter()

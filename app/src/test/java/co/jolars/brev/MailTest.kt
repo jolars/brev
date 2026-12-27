@@ -90,8 +90,8 @@ class MailTest {
             (1L..20L).map { BodyTarget(it, 1, 1) } +
                 listOf(BodyTarget(21, 1, 8388608), BodyTarget(22, 1, 8388609))
         val groups = batches(items)
-        assertEquals(listOf(16, 4, 1), groups.map { it.size })
-        assertEquals(items.dropLast(1), groups.flatten())
+        assertEquals(listOf(16, 4, 1, 1), groups.map { it.size })
+        assertEquals(items, groups.flatten())
     }
 
     @Test

@@ -4,10 +4,14 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import net.openid.appauth.AuthorizationResponse
@@ -334,8 +338,94 @@ internal constructor(
         notice = if (action == SwipeAction.Archive) "Archived" else "Moved to Trash"
     }
 
+    private val app
+        get() = getApplication<Application>()
+
+    fun attach(uris: List<Uri>) = work {
+        val current = draft ?: return@work
+        val files =
+            withContext(Dispatchers.IO) {
+                val added = uris.distinct().filterNot { uri -> current.files.any { it.uri == uri } }
+                if (added.size + current.files.size > 32)
+                    throw MailFailure("Choose at most 32 files.")
+                val all = current.files + added.map { app.selectedFile(it) }
+                if (all.sumOf { (it.size ?: 0L).coerceAtMost(UPLOAD_LIMIT + 1) } > UPLOAD_LIMIT)
+                    throw MailFailure("Attachments exceed 20 MiB.")
+                all
+            }
+        draft = current.copy(files = files)
+    }
+
+    private suspend fun retrieve(letter: Letter, attachment: Attachment): File {
+        val folder = File(app.cacheDir, "exports/${UUID.randomUUID()}")
+        val file = File(folder, safeName(attachment.name))
+        try {
+            withContext(Dispatchers.IO) { check(folder.mkdirs()) }
+            client.call(
+                letter.owner,
+                letter
+                    .request("attachment")
+                    .put("section", attachment.section)
+                    .put("destination", file.absolutePath),
+            )
+            return file
+        } catch (e: Exception) {
+            folder.deleteRecursively()
+            throw e
+        }
+    }
+
+    fun download(
+        letter: Letter,
+        attachment: Attachment,
+        save: Uri? = null,
+        share: Boolean = false,
+    ) = work {
+        val file = retrieve(letter, attachment)
+        if (save == null) {
+            if (opened?.key == letter.key) app.exportFile(file, attachment, share)
+            else file.parentFile?.deleteRecursively()
+        } else {
+            try {
+                withContext(Dispatchers.IO) {
+                    val stream =
+                        app.contentResolver.openOutputStream(save)
+                            ?: throw MailFailure("Cannot save attachment.")
+                    stream.use { out -> file.inputStream().use { it.copyTo(out) } }
+                }
+                notice = "Attachment saved"
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+    }
+
+    fun showEmbedded(letter: Letter, message: MessageBody) = work {
+        val images = message.files.filter { it.embedded }
+        if (images.sumOf { it.size } > INLINE_LIMIT)
+            throw MailFailure("Embedded images exceed 8 MiB. Open them individually.")
+        val inline = mutableMapOf<String, String>()
+        for (image in images) {
+            if (opened?.key != letter.key) return@work
+            val file = retrieve(letter, image)
+            try {
+                inline[image.cid] =
+                    withContext(Dispatchers.IO) {
+                        "data:${image.mime};base64," +
+                            Base64.getEncoder().encodeToString(file.readBytes())
+                    }
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+        if (opened?.key == letter.key) body = message.copy(inline = inline)
+    }
+
     fun send(message: Draft) = work {
-        val result = client.call(message.from, message.request())
+        val result =
+            app.withUploads(message.files) { files ->
+                client.call(message.from, message.request(files))
+            }
         draft = null
         notice = result.optString("warning", "Sent")
     }

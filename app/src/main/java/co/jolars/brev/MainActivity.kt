@@ -1,5 +1,6 @@
 package co.jolars.brev
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -32,7 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MailModel>()
@@ -41,6 +45,57 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            var handled by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                    for (dir in listOf("uploads", "exports")) {
+                        File(cacheDir, dir)
+                            .listFiles()
+                            ?.filter { it.lastModified() < cutoff }
+                            ?.forEach { it.deleteRecursively() }
+                    }
+                }
+            }
+            if (
+                !handled &&
+                    intent.action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE) &&
+                    model.accounts.isNotEmpty() &&
+                    !model.busy &&
+                    model.accountsLoaded
+            ) {
+                LaunchedEffect(Unit) {
+                    handled = true
+                    val files = intent.sharedFiles()
+                    if (
+                        files.any { uri ->
+                            uri.scheme != "content" ||
+                                checkUriPermission(
+                                    uri,
+                                    android.os.Process.myPid(),
+                                    android.os.Process.myUid(),
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        }
+                    ) {
+                        model.notice =
+                            "Cannot read the shared files. Attach them with the paperclip instead."
+                        return@LaunchedEffect
+                    }
+                    val account = model.selected ?: model.accounts.first().key
+                    model.draft =
+                        Draft(
+                            account,
+                            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(),
+                            body =
+                                intent
+                                    .getCharSequenceExtra(Intent.EXTRA_TEXT)
+                                    ?.toString()
+                                    .orEmpty(),
+                        )
+                    if (files.isNotEmpty()) model.attach(files)
+                }
+            }
             val scheme =
                 if (isSystemInDarkTheme())
                     darkColorScheme(

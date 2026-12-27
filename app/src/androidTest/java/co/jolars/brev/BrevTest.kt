@@ -1,6 +1,8 @@
 package co.jolars.brev
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +24,21 @@ import org.junit.Test
 class BrevTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun incomingSharesAcceptSingleOrMultipleFiles() {
+        val first = Uri.parse("content://example.org/a")
+        val second = Uri.parse("content://example.org/b")
+        val single = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, first)
+        val multiple =
+            Intent(Intent.ACTION_SEND_MULTIPLE)
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(first, second, first))
+        assertEquals(listOf(first), single.sharedFiles())
+        assertEquals(listOf(first, second), multiple.sharedFiles())
+        assertTrue(
+            Intent(Intent.ACTION_VIEW).putExtra(Intent.EXTRA_STREAM, first).sharedFiles().isEmpty()
+        )
+    }
 
     @Test
     fun imageConsentIsLimitedToOneOpenMessage() {
@@ -72,7 +89,7 @@ class BrevTest {
                         "inventory" -> JSONObject("""{"validity":5,"ids":[-12]}""")
                         "headers" ->
                             JSONObject(
-                                """{"messages":[{"uid":12,"validity":5,"date":100,"seen":true,"size":150,"subject":"Test"}],"before":0}"""
+                                """{"messages":[{"uid":12,"validity":5,"date":100,"seen":true,"size":150,"subject":"Test","files":[]}],"before":0}"""
                             )
                         "bodies" ->
                             JSONObject()

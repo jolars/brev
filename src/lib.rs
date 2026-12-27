@@ -1,6 +1,7 @@
 //! Brev's mail engine. Each request works on one account and one folder.
 mod incoming;
 mod outgoing;
+mod parts;
 
 use jni::{
     JNIEnv,
@@ -85,6 +86,11 @@ enum Action {
     Open {
         id: MessageId,
     },
+    Attachment {
+        id: MessageId,
+        section: String,
+        destination: String,
+    },
     Seen {
         id: MessageId,
         seen: bool,
@@ -100,6 +106,8 @@ enum Action {
         subject: String,
         body: String,
         parent: Option<String>,
+        #[serde(default)]
+        files: Vec<outgoing::Upload>,
     },
 }
 
@@ -125,7 +133,8 @@ fn handle(input: &str) -> Result<Value> {
             subject,
             body,
             parent,
-        } => outgoing::send(&account, &to, &subject, body, parent),
+            files,
+        } => outgoing::send(&account, &to, &subject, body, parent, files),
         _ => incoming::run(&account, action),
     }
 }

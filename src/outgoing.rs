@@ -2,7 +2,7 @@ use crate::{Account, Provider, Result, incoming};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use lettre::{
     Message, SmtpTransport, Transport,
-    message::{Mailbox, header::ContentType},
+    message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType},
     transport::smtp::authentication::{Credentials, Mechanism},
 };
 use serde_json::{Value, json};
@@ -10,14 +10,25 @@ use std::time::Duration;
 
 const UNCERTAIN: &str = "Send not confirmed. Check Sent before retrying.";
 
+#[derive(serde::Deserialize)]
+pub(super) struct Upload {
+    name: String,
+    mime: String,
+    path: String,
+}
+
 fn message(
     from: &str,
     to: &str,
     subject: &str,
     body: String,
     parent: Option<String>,
+    files: Vec<Upload>,
 ) -> Result<Message> {
-    if to.contains(['\n', '\r']) || subject.contains(['\n', '\r']) || body.trim().is_empty() {
+    if to.contains(['\n', '\r'])
+        || subject.contains(['\n', '\r'])
+        || (body.trim().is_empty() && files.is_empty())
+    {
         return Err("Check the recipient, subject and message.");
     }
     let mut builder = Message::builder()
@@ -29,8 +40,7 @@ fn message(
             .trim()
             .parse::<Mailbox>()
             .map_err(|_| "Enter one valid recipient.")?)
-        .subject(subject)
-        .header(ContentType::TEXT_PLAIN);
+        .subject(subject);
     if let Some(id) = parent.filter(|s| {
         !s.is_empty()
             && s.is_ascii()
@@ -41,7 +51,31 @@ fn message(
             .in_reply_to(format!("<{id}>"))
             .references(format!("<{id}>"));
     }
+    if !files.is_empty() {
+        let mut mixed = MultiPart::mixed().singlepart(SinglePart::plain(body));
+        let mut remaining = 20 * 1024 * 1024;
+        for file in files {
+            if file.name.is_empty()
+                || file.name.chars().any(char::is_control)
+                || file.mime.chars().any(char::is_control)
+            {
+                return Err("Invalid attachment details.");
+            }
+            let bytes = std::fs::read(file.path).map_err(|_| "Cannot read attachment.")?;
+            if bytes.len() > remaining {
+                return Err("Attachments exceed 20 MiB.");
+            }
+            remaining -= bytes.len();
+            let mime = ContentType::parse(&file.mime)
+                .unwrap_or_else(|_| ContentType::parse("application/octet-stream").unwrap());
+            mixed = mixed.singlepart(Attachment::new(file.name).body(bytes, mime));
+        }
+        return builder
+            .multipart(mixed)
+            .map_err(|_| "Could not compose the message.");
+    }
     builder
+        .header(ContentType::TEXT_PLAIN)
         .body(body)
         .map_err(|_| "Could not compose the message.")
 }
@@ -125,8 +159,9 @@ pub(super) fn send(
     subject: &str,
     body: String,
     parent: Option<String>,
+    files: Vec<Upload>,
 ) -> Result<Value> {
-    let msg = message(&account.address, to, subject, body, parent)?;
+    let msg = message(&account.address, to, subject, body, parent, files)?;
     let smtp = match account.provider {
         Provider::Ku => {
             ews(account, "CreateItem", &envelope(&msg.formatted()))?;
@@ -166,6 +201,7 @@ mod tests {
             "Re: Tea & <coffee>",
             "Hälsningar".into(),
             Some("123@example.org".into()),
+            vec![],
         )
         .unwrap();
         let data = msg.formatted();
@@ -182,6 +218,40 @@ mod tests {
         assert!(String::from_utf8_lossy(&data).contains("In-Reply-To: <123@example.org>"));
     }
     #[test]
+    fn multipart_reply_contains_both_files() {
+        use mail_parser::MimeHeaders;
+        let files = ["one.txt", "two.txt"]
+            .into_iter()
+            .map(|name| Upload {
+                name: name.into(),
+                mime: "text/plain".into(),
+                path: "Cargo.toml".into(),
+            })
+            .collect();
+        let message = message(
+            "a@example.org",
+            "b@example.org",
+            "Test",
+            "Hello".into(),
+            Some("id@example.org".into()),
+            files,
+        )
+        .unwrap();
+        let raw = message.formatted();
+        let parsed = mail_parser::MessageParser::default().parse(&raw).unwrap();
+        assert_eq!(parsed.attachment_count(), 2);
+        assert_eq!(
+            parsed.attachment(0).unwrap().attachment_name(),
+            Some("one.txt")
+        );
+        assert_eq!(
+            parsed.attachment(1).unwrap().contents(),
+            include_bytes!("../Cargo.toml")
+        );
+        assert_eq!(parsed.body_text(0).unwrap().trim(), "Hello");
+        assert!(String::from_utf8_lossy(&raw).contains("In-Reply-To: <id@example.org>"));
+    }
+    #[test]
     fn reject_header_injection() {
         assert!(
             message(
@@ -189,7 +259,8 @@ mod tests {
                 "b@example.org",
                 "Hey\r\nBcc: other@example.org",
                 "hi".into(),
-                None
+                None,
+                vec![]
             )
             .is_err()
         );

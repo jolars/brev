@@ -34,9 +34,22 @@ class MailCacheTest {
                             .put("seen", false)
                             .put("date", 100)
                             .put("size", 500)
+                            .put("files", JSONArray())
                     }
                 ),
             )
+
+    @Test
+    fun upgradeRefreshesMissingAttachmentMetadataWithoutDiscardingOfflineMail() {
+        val old = page(1..2)
+        old.getJSONArray("messages").getJSONObject(0).remove("files")
+        val cache = cache()
+        cache.put("a", Folder.Inbox, old)
+        assertEquals(listOf(1L), cache.reconcile("a", Folder.Inbox, 2, listOf(1L, 2L)))
+        assertEquals(2, cache.local("a", Folder.Inbox)!!.letters.size)
+        cache.put("a", Folder.Inbox, page(1..1))
+        assertTrue(cache.reconcile("a", Folder.Inbox, 2, listOf(1L, 2L)).isEmpty())
+    }
 
     @Test
     fun localPagesSurviveRestartAndSearchAcrossBlocks() {

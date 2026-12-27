@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -428,6 +429,12 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                                                 if (letter.seen) FontWeight.Normal
                                                 else FontWeight.Bold,
                                         )
+                                        if (letter.files.isNotEmpty())
+                                            Icon(
+                                                painterResource(R.drawable.paperclip),
+                                                "Has attachments",
+                                                Modifier.padding(end = 4.dp).size(16.dp),
+                                            )
                                         Text(
                                             date(letter.time),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -535,6 +542,7 @@ fun Reader(model: MailModel, letter: Letter) {
                 else Text(if (model.busy) "Loading…" else "Message unavailable", fontSize = 17.sp)
             }
         }
+        model.body?.let { MessageFiles(model, letter, it) }
         if (letter.folder != Folder.Sent) {
             OutlinedButton(
                 { model.draft = Draft.replyTo(letter) },
@@ -556,11 +564,12 @@ fun Composer(model: MailModel, draft: Draft) {
     var switcher by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     fun update() {
-        model.draft = Draft(owner, recipient, subject, body, draft.parent)
+        model.draft = Draft(owner, recipient, subject, body, draft.parent, draft.files)
     }
     fun close() {
         if (model.busy) return
-        if (body.isBlank() && recipient.isBlank() && subject.isBlank()) model.draft = null
+        if (body.isBlank() && recipient.isBlank() && subject.isBlank() && draft.files.isEmpty())
+            model.draft = null
         else discard = true
     }
     BackHandler { close() }
@@ -578,9 +587,13 @@ fun Composer(model: MailModel, draft: Draft) {
         ) {
             Tool(Icons.Default.Close, "Close", !model.busy, ::close)
             Text("New message", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            AttachButton(model)
             Button(
-                { model.send(Draft(owner, recipient, subject, body, draft.parent)) },
-                enabled = !model.busy && recipient.isNotBlank() && body.isNotBlank(),
+                { model.send(Draft(owner, recipient, subject, body, draft.parent, draft.files)) },
+                enabled =
+                    !model.busy &&
+                        recipient.isNotBlank() &&
+                        (body.isNotBlank() || draft.files.isNotEmpty()),
             ) {
                 Text(if (model.busy) "Sending…" else "Send")
             }
@@ -667,6 +680,7 @@ fun Composer(model: MailModel, draft: Draft) {
                 update()
             }
             field("Subject", subject, KeyboardOptions.Default) { subject = it }
+            DraftFiles(model, draft)
             field("", body, KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) {
                 body = it
             }

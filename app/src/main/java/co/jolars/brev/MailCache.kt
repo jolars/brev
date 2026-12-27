@@ -10,11 +10,22 @@ import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class MessageBody(val text: String, val html: String? = null) {
+data class MessageBody(
+    val text: String,
+    val html: String? = null,
+    val files: List<Attachment> = emptyList(),
+    val inline: Map<String, String> = emptyMap(),
+) {
     fun encode(): String {
         val bytes = ByteArrayOutputStream()
         GZIPOutputStream(bytes).bufferedWriter().use {
-            it.write(JSONObject().put("body", text).put("html", html).toString())
+            it.write(
+                JSONObject()
+                    .put("body", text)
+                    .put("html", html)
+                    .put("files", JSONArray(files.map { file -> file.json() }))
+                    .toString()
+            )
         }
         return PREFIX + Base64.getEncoder().encodeToString(bytes.toByteArray())
     }
@@ -23,7 +34,11 @@ data class MessageBody(val text: String, val html: String? = null) {
         private const val PREFIX = "\u0000brev-body-1:"
 
         fun parse(json: JSONObject) =
-            MessageBody(json.getString("body"), json.optString("html").takeIf { it.isNotBlank() })
+            MessageBody(
+                json.getString("body"),
+                json.optString("html").takeIf { it.isNotBlank() },
+                json.optJSONArray("files")?.objects()?.map { Attachment.parse(it) }.orEmpty(),
+            )
 
         fun decode(value: String): MessageBody {
             if (!value.startsWith(PREFIX)) return MessageBody(value)
@@ -52,8 +67,7 @@ internal fun batches(targets: List<BodyTarget>): List<List<BodyTarget>> {
     var batch = mutableListOf<BodyTarget>()
     var bytes = 0L
     for (item in targets) {
-        if (item.size !in 1..8388608L) continue
-        if (batch.size == 16 || bytes + item.size > 8388608L) {
+        if (batch.isNotEmpty() && (batch.size == 16 || bytes + item.size > 8388608L)) {
             result.add(batch)
             batch = mutableListOf()
             bytes = 0
@@ -164,7 +178,7 @@ internal class MailCache(
             val kept =
                 rows(file).filter { row ->
                     val uid = row.getLong("uid")
-                    val signed = missing.remove(uid)
+                    val signed = if (row.has("files")) missing.remove(uid) else missing[uid]
                     if (signed == null) {
                         bodyFile(dir, uid, row.optLong("date")).delete()
                         changed = true

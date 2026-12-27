@@ -147,14 +147,15 @@ internal class MailClient(
     suspend fun call(key: String, payload: JSONObject) =
         lock(key).withLock {
             val result = request(accounts.first { it.key == key }, payload)
-            onDisk {
-                try {
-                    change(key, payload)
-                } catch (_: Exception) {
-                    // A completed server action must not be reported as a failed move.
-                    // Reconcile the stale block on the next sync.
+            if (payload.getString("op") in setOf("archive", "delete", "seen"))
+                onDisk {
+                    try {
+                        change(key, payload)
+                    } catch (_: Exception) {
+                        // A completed server action must not be reported as a failed move.
+                        // Reconcile the stale block on the next sync.
+                    }
                 }
-            }
             result
         }
 
@@ -170,7 +171,8 @@ internal class MailClient(
         val cached = onDisk {
             runCatching { body(letter, settings.bodies(letter.owner)) }.getOrNull()
         }
-        if (cached != null) return cached
+        if (cached != null)
+            return if (cached.files.isEmpty()) cached.copy(files = letter.files) else cached
         val text = MessageBody.parse(call(letter.owner, letter.request("open")))
         onDisk { runCatching { body(letter, settings.bodies(letter.owner), text) } }
         return text

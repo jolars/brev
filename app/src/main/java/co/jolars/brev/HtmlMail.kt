@@ -76,7 +76,7 @@ internal class MailHtml private constructor(private val markup: String, val remo
     }
 
     companion object {
-        fun prepare(html: String): MailHtml? {
+        fun prepare(html: String, inline: Map<String, String> = emptyMap()): MailHtml? {
             val source = Jsoup.parse(html)
             source.select("script,iframe,object,embed,svg,template,noscript,video,audio").remove()
             // Keep the sender's styles, but discard document-level navigation and resource hints.
@@ -87,6 +87,14 @@ internal class MailHtml private constructor(private val markup: String, val remo
             source.head().select("style").reversed().forEach { body.prependChild(it) }
             source.select("img[src], [background]").forEach { el ->
                 for (attr in listOf("src", "background")) {
+                    if (el.attr(attr).startsWith("cid:", true)) {
+                        val id =
+                            java.net.URLDecoder.decode(
+                                el.attr(attr).drop(4).replace("+", "%2B"),
+                                "UTF-8",
+                            )
+                        inline[id]?.let { el.attr(attr, it) }
+                    }
                     if (el.attr(attr).startsWith("//")) el.attr(attr, "https:" + el.attr(attr))
                 }
             }
@@ -123,7 +131,7 @@ internal fun MessageContent(
                 val source = message.html ?: return@produceState
                 value =
                     withContext(Dispatchers.Default) {
-                        runCatching { MailHtml.prepare(source) }.getOrNull()
+                        runCatching { MailHtml.prepare(source, message.inline) }.getOrNull()
                     }
             }
         val display = html
@@ -137,7 +145,7 @@ internal fun MessageContent(
         if (display == null || plain || failed) {
             Text(message.text, fontSize = 17.sp, lineHeight = 26.sp)
         } else
-            key(images) {
+            key(images, display) {
                 render(display, images) { failed = true }
             }
     }

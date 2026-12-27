@@ -51,12 +51,25 @@ or **All mail** to change it. Choose **On demand** to download the body only
 when you open a message and discard it afterward. Each account can use its own
 setting or follow the default.
 
-Brev downloads complete messages to extract HTML and plain text. The initial
-download can use substantial data, especially for messages with attachments.
-Brev compresses and encrypts both versions. It discards attachments and doesn't
-save remote images with the message. Shortening the retention period removes
-older bodies from the phone and leaves server mail unchanged. Removing an
-account clears its local mail.
+Brev downloads plain text and HTML separately from attachments and encrypts both
+versions on the phone. Shortening the retention period removes older bodies from
+the phone and leaves server mail unchanged. Removing an account clears its local
+mail.
+
+## Attachments
+
+A paperclip marks messages with attachments. Open the message to see file names,
+types, and transfer sizes. Choose **Open** to view a file in another app,
+**Save** to choose a destination, or **Share** to send it to another app. Brev
+downloads the file when you choose an action. Opening and sharing use temporary
+files in the app's private cache.
+
+Choose **Show embedded images** to download images included in an HTML message.
+This keeps remote images blocked unless you separately choose **Load images**.
+
+Tap the paperclip while writing a new message or reply to select one or more
+files. Tap the cross beside a file to remove it. You can also share files to
+Brev from another app. Review the draft and tap **Send** when ready.
 
 ## Add an account
 
@@ -89,10 +102,13 @@ Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 
 ## Current limits
 
-This first version supports one recipient per message. It can read messages up
-to 8 MiB including attachments. It has no attachment viewer or notifications.
-Unsent drafts live in memory and can be lost if Android stops the app. Archiving
-and deleting require IMAP MOVE and an existing destination folder.
+Brev supports one recipient per message. You can attach up to 32 files totaling
+20 MiB. Your provider may set a lower limit. Incoming messages have no total
+size limit. Brev reads each text part up to 8 MiB and downloads individual
+attachments up to 32 MiB in their encoded form. Embedded images can total 8 MiB
+per message. Brev has no notifications. Unsent drafts live in memory and can be
+lost if Android stops the app. Archiving and deleting require IMAP MOVE and an
+existing destination folder.
 
 ## Install and update
 
