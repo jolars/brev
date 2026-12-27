@@ -325,6 +325,70 @@ class BrevTest {
     }
 
     @Test
+    fun conversationIncludesSentAndUndoesOnlyMovesFromTheCurrentFolder() {
+        val store = AccountStore(app, "conversation-test")
+        val account = Account(Provider.Fastmail, "me@example.org", "me", "fake")
+        val prefs = app.getSharedPreferences("conversation-test", 0)
+        prefs.edit().clear().apply()
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.cache.put(
+            account.key,
+            Folder.Sent,
+            JSONObject(
+                """{"before":0,"messages":[{"uid":3,"validity":2,"date":2,"name":"Ada","parent":"sent@example.org",
+                "references":["root@example.org"],"subject":"Re: Plan","seen":true}]}"""
+            ),
+        )
+        val calls = CopyOnWriteArrayList<String>()
+        val model = ui.runOnUiThread {
+            MailModel(app, store, prefs) { _, _, request ->
+                val op = request.getString("op")
+                calls.add(op)
+                when (op) {
+                    "list" ->
+                        JSONObject(
+                            """{"before":0,"messages":[
+                        {"uid":1,"validity":2,"date":1,"name":"Ada","subject":"Plan","parent":"root@example.org","seen":true},
+                        {"uid":2,"validity":2,"date":3,"name":"Bob","subject":"Re: Plan","parent":"tail@example.org",
+                         "inReplyTo":["sent@example.org"],"seen":false}]}"""
+                        )
+                    "open" ->
+                        JSONObject()
+                            .put("body", "Body " + request.getJSONObject("id").getLong("uid"))
+                    else -> JSONObject()
+                }
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        fun waitFor(label: String) {
+            ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        }
+        waitFor("Ada, Me, Bob")
+        ui.onNodeWithText("3").assertIsDisplayed()
+        ui.onNodeWithText("Re: Plan").performTouchInput { swipeRight() }
+        waitFor("Archived")
+        ui.waitUntil(3000) { store.cache.moves(account.key).size == 2 }
+        assertEquals(setOf(1L, 2L), store.cache.moves(account.key).map { it.uid }.toSet())
+        ui.onNodeWithText("Undo").performClick()
+        waitFor("Ada, Me, Bob")
+        assertTrue(store.cache.moves(account.key).isEmpty())
+        assertFalse("archive" in calls)
+        ui.onNodeWithText("Re: Plan").performClick()
+        waitFor("Body 2")
+        ui.onNodeWithText("Body 1").assertDoesNotExist()
+        ui.onNodeWithText("Me to Ada").performClick()
+        waitFor("Body 3")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Conversation view").performClick()
+        ui.onNodeWithText("Plan").assertExists()
+        ui.onNodeWithText("Re: Plan").assertExists()
+        assertFalse(prefs.getBoolean("conversationView", true))
+        store.save(emptyList())
+    }
+
+    @Test
     fun swipesHideImmediatelyAndRestoreRejectedMoves() {
         val store = AccountStore(app, "swipe-test")
         store.cache.remove("ada@example.org")

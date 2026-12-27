@@ -130,6 +130,7 @@ data class Letter(
     val size: Long,
     val files: List<Attachment> = emptyList(),
     val recipients: MessageRecipients? = null,
+    val references: List<String> = emptyList(),
 ) {
     val key
         get() = "$owner/$folder/$validity/$uid"
@@ -162,6 +163,7 @@ data class Draft(
     val cc: String? = null,
     val forwardSource: Letter? = null,
     val forwarded: List<Attachment> = emptyList(),
+    val references: List<String> = emptyList(),
 ) {
     fun request(uploads: JSONArray = JSONArray()) =
         JSONObject()
@@ -172,6 +174,7 @@ data class Draft(
             .put("subject", subject)
             .put("body", body)
             .put("parent", parent)
+            .put("references", JSONArray(references))
 
     companion object {
         fun replyTo(letter: Letter): Draft {
@@ -184,7 +187,13 @@ data class Draft(
                     letter.recipients?.replyTo?.joinToString(", ").orEmpty().ifBlank {
                         letter.reply
                     }
-            return Draft(letter.owner, target, subject, parent = letter.parent)
+            return Draft(
+                letter.owner,
+                target,
+                subject,
+                parent = letter.parent,
+                references = letter.references,
+            )
         }
 
         fun replyAll(letter: Letter, accounts: List<String>): Draft {
@@ -275,6 +284,7 @@ class Page(val letters: List<Letter>, val before: Int) {
                             ?.map { Attachment.parse(it) }
                             .orEmpty(),
                         MessageRecipients.parse(row),
+                        row.threadReferences(),
                     )
                 },
                 data.getInt("before"),

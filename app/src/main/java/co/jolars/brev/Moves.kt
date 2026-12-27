@@ -45,3 +45,13 @@ internal data class Move(
 }
 
 internal data class MoveResult(val move: Move, val error: String? = null)
+
+internal class MoveBatch(val moves: List<Move>) {
+    val owner = moves.first().owner
+    val action = moves.first().action
+    val keys = moves.mapTo(hashSetOf()) { it.key }
+
+    init {
+        require(keys.size == moves.size && moves.all { it.owner == owner && it.action == action })
+    }
+}

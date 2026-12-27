@@ -167,13 +167,16 @@ internal fun MessageFormatMenu(
     state: MessageDisplay,
     sender: String?,
     enabled: Boolean,
+    actions: (@Composable (() -> Unit) -> Unit)? = null,
     trust: (String, Boolean) -> Unit,
 ) {
-    if (content?.display == null || state.failed) return
+    if (actions == null && (content?.display == null || state.failed)) return
     var expanded by remember(state) { mutableStateOf(false) }
     Box {
         Tool(Icons.Default.MoreVert, "Message options") { expanded = true }
         DropdownMenu(expanded, { expanded = false }) {
+            actions?.invoke { expanded = false }
+            if (content?.display == null || state.failed) return@DropdownMenu
             DropdownMenuItem(
                 text = { Text(if (state.plain) "Show HTML" else "Plain text") },
                 onClick = {

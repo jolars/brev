@@ -377,6 +377,16 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Conversation view") },
+                            trailingIcon = {
+                                Switch(checked = model.threaded, onCheckedChange = null)
+                            },
+                            onClick = {
+                                model.setConversationView(!model.threaded)
+                                settings = false
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Local mail") },
                             onClick = {
                                 settings = false
@@ -457,7 +467,9 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    items(rows, key = { it.key }) { letter ->
+                    items(rows, key = { it.anchor.key }) { conversation ->
+                        val letter = conversation.anchor
+                        val latest = conversation.latest
                         val exit = exits[letter.key]
                         SwipeRow(
                             model,
@@ -465,13 +477,13 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                             exit,
                             onCommit = { animation ->
                                 if (letter.key !in exits) {
-                                    exits[letter.key] = animation
-                                    model.move(letter, animation.action)
+                                    conversation.members.forEach { exits[it.key] = animation }
+                                    model.move(conversation.members, animation.action)
                                     scope.launch {
                                         try {
                                             animation.finish()
                                         } finally {
-                                            exits.remove(letter.key)
+                                            conversation.members.forEach { exits.remove(it.key) }
                                         }
                                     }
                                 }
@@ -479,7 +491,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                         ) {
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable(enabled && exit == null) { model.open(letter) }
+                                    .clickable(enabled && exit == null) { model.open(conversation) }
                                     .padding(vertical = 15.dp)
                                     .padding(end = 18.dp)
                             ) {
@@ -487,7 +499,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                                     Modifier.width(20.dp).padding(top = 8.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (!letter.seen)
+                                    if (conversation.unread)
                                         Box(
                                             Modifier.size(7.dp)
                                                 .background(
@@ -499,38 +511,59 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit, in
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            letter.sender,
+                                            conversation.participants,
                                             Modifier.weight(1f).padding(end = 8.dp),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             fontSize = 16.sp,
                                             fontWeight =
-                                                if (letter.seen) FontWeight.Normal
+                                                if (!conversation.unread) FontWeight.Normal
                                                 else FontWeight.Bold,
                                         )
-                                        if (letter.files.isNotEmpty())
+                                        if (conversation.messages.size > 1)
+                                            Text(
+                                                conversation.messages.size.toString(),
+                                                Modifier.padding(end = 8.dp),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        if (conversation.messages.any { it.files.isNotEmpty() })
                                             Icon(
                                                 painterResource(R.drawable.paperclip),
                                                 "Has attachments",
                                                 Modifier.padding(end = 4.dp).size(16.dp),
                                             )
                                         Text(
-                                            date(letter.time),
+                                            date(latest.time),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 13.sp,
                                         )
                                     }
                                     Text(
-                                        letter.title,
+                                        latest.title,
                                         Modifier.padding(top = 3.dp),
-                                        maxLines = 2,
+                                        maxLines = if (conversation.messages.size > 1) 1 else 2,
                                         overflow = TextOverflow.Ellipsis,
                                         lineHeight = 21.sp,
                                         color =
-                                            if (letter.seen)
+                                            if (!conversation.unread)
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             else MaterialTheme.colorScheme.onSurface,
                                     )
+                                    if (conversation.messages.size > 1) {
+                                        val preview by
+                                            produceState<String?>(null, latest.key) {
+                                                value = model.preview(latest)
+                                            }
+                                        if (!preview.isNullOrBlank())
+                                            Text(
+                                                preview.orEmpty(),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontSize = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                    }
                                 }
                             }
                         }
@@ -598,13 +631,11 @@ private fun DarkSenderHeader(letter: Letter) {
 @Composable
 fun Reader(model: MailModel, letter: Letter, inset: Dp) {
     val dark = isSystemInDarkTheme()
-    val trusted = model.imageTrust.allows(letter)
-    val display = remember(letter.key, trusted) { MessageDisplay(trusted) }
-    val back = {
-        model.opened = null
-        model.body = null
-        model.notice = null
-    }
+    val session = model.reader ?: return
+    val multiple = session.messages.size > 1
+    val members = session.messages.filter { it.folder == session.conversation.anchor.folder }
+    val display = session.display(letter, model.imageTrust.allows(letter))
+    val back = { model.closeReader() }
     BackHandler { back() }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -612,74 +643,187 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
     ) {
         Back(back)
         Spacer(Modifier.weight(1f))
-        TextButton({ model.toggle(letter) }, enabled = !model.busy) {
-            Text(if (letter.seen) "Mark unread" else "Mark read")
-        }
-        if (SwipeAction.Archive.availableIn(letter.folder)) {
-            IconButton({ model.move(letter, SwipeAction.Archive) }, enabled = !model.busy) {
+        if (!multiple)
+            TextButton({ model.toggle(letter) }, enabled = !model.busy) {
+                Text(if (letter.seen) "Mark unread" else "Mark read")
+            }
+        if (SwipeAction.Archive.availableIn(members.first().folder)) {
+            IconButton({ model.move(members, SwipeAction.Archive) }, enabled = !model.busy) {
                 Icon(painterResource(R.drawable.archive), "Archive")
             }
         }
-        if (SwipeAction.Delete.availableIn(letter.folder)) {
+        if (SwipeAction.Delete.availableIn(members.first().folder)) {
             Tool(Icons.Default.Delete, "Delete", !model.busy) {
-                model.move(letter, SwipeAction.Delete)
+                model.move(members, SwipeAction.Delete)
             }
         }
-        MessageFormatMenu(model.body, display, letter.imageSender, !model.busy) { sender, allow ->
-            model.trustImages(letter.owner, sender, allow)
-        }
+        if (!multiple)
+            MessageFormatMenu(model.body, display, letter.imageSender, !model.busy) { sender, allow
+                ->
+                model.trustImages(letter.owner, sender, allow)
+            }
     }
     if (!dark) HorizontalDivider()
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (dark) 8.dp else 20.dp)
-                .padding(top = if (dark) 12.dp else 20.dp, bottom = inset + 16.dp)
-        ) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = if (dark) 8.dp else 20.dp),
+        contentPadding = PaddingValues(top = if (dark) 12.dp else 20.dp, bottom = inset + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
             SelectionContainer {
                 Text(
                     letter.title,
                     modifier =
-                        if (dark) Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp)
+                        if (dark) Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         else Modifier,
                     fontSize = if (dark) 22.sp else 25.sp,
                     lineHeight = if (dark) 30.sp else 32.sp,
                     fontWeight = if (dark) FontWeight.Normal else FontWeight.SemiBold,
                 )
             }
-            Column(
-                if (dark)
-                    Modifier.fillMaxWidth()
-                        .background(Color(0xff101115), RoundedCornerShape(18.dp))
-                        .padding(horizontal = 16.dp, vertical = 20.dp)
+        }
+        items(session.messages, key = { it.key }) { item ->
+            val state = session.display(item, model.imageTrust.allows(item))
+            ReaderMessage(model, session, item, state, multiple, dark)
+        }
+    }
+}
+
+@Composable
+private fun ReaderMessage(
+    model: MailModel,
+    session: ReaderSession,
+    letter: Letter,
+    display: MessageDisplay,
+    multiple: Boolean,
+    dark: Boolean,
+) {
+    val key = letter.key
+    val expanded = session.expanded[key] == true
+    val message = session.bodies[key]
+    val failure = session.failures[key]
+    if (expanded && message == null && failure == null && letter.key != model.opened?.key) {
+        LaunchedEffect(session, key) { model.loadExpanded(session, letter) }
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .then(
+                if (dark) Modifier.background(Color(0xff101115), RoundedCornerShape(18.dp))
                 else Modifier
-            ) {
-                SelectionContainer {
-                    Column {
-                        if (dark) DarkSenderHeader(letter)
-                        else {
-                            Text(
-                                (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
-                                Modifier.padding(top = 22.dp),
-                                fontWeight = FontWeight.Medium,
-                            )
-                            if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
-                            Text(
-                                date(letter.time, true),
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        val message = model.body
-                        MessageImageBanner(message, display)
-                        message?.message?.invitation?.let { InvitationCard(model, letter, it) }
-                        if (message != null) MessageContent(message, display)
-                        else if (!model.busy) Text("Message unavailable", fontSize = 17.sp)
+            )
+            .padding(
+                horizontal = if (dark) 16.dp else 0.dp,
+                vertical = if (expanded) 16.dp else 4.dp,
+            )
+    ) {
+        if (multiple) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f)
+                        .clickable { session.expanded[key] = !expanded }
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (expanded) Icons.Default.KeyboardArrowUp
+                        else Icons.Default.KeyboardArrowDown,
+                        if (expanded) "Collapse message" else "Expand message",
+                    )
+                    Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                        Text(
+                            if (letter.folder == Folder.Sent) "Me to " + letter.sender
+                            else letter.sender,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (letter.seen) FontWeight.Medium else FontWeight.Bold,
+                        )
+                        if (expanded && letter.name.isNotBlank())
+                            Text(letter.address, fontSize = 13.sp)
+                        Text(
+                            date(letter.time, true),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-                model.body?.message?.let { MessageFiles(model, letter, it) }
+                MessageFormatMenu(
+                    message,
+                    display,
+                    letter.imageSender,
+                    !model.busy,
+                    actions = { close ->
+                        @Composable
+                        fun Option(title: String, enabled: Boolean = true, action: () -> Unit) {
+                            DropdownMenuItem(
+                                text = { Text(title) },
+                                enabled = !model.busy && enabled,
+                                onClick = {
+                                    close()
+                                    action()
+                                },
+                            )
+                        }
+                        Option("Reply", Draft.replyTo(letter).to.isNotBlank()) {
+                            model.draft = Draft.replyTo(letter)
+                        }
+                        Option("Reply all") { model.replyAll(letter) }
+                        Option("Forward", message != null) {
+                            model.draft =
+                                Draft.forward(
+                                    letter,
+                                    requireNotNull(message).message,
+                                    date(letter.time, true),
+                                )
+                        }
+                        Option(if (letter.seen) "Mark unread" else "Mark read") {
+                            model.toggle(letter)
+                        }
+                        for (action in
+                            SwipeAction.entries.filter { it.availableIn(letter.folder) }) {
+                            Option(action.name) { model.move(listOf(letter), action) }
+                        }
+                    },
+                ) { sender, allow ->
+                    model.trustImages(letter.owner, sender, allow)
+                }
             }
+            if (!dark) HorizontalDivider()
+        } else if (dark) DarkSenderHeader(letter)
+        else {
+            Text(
+                (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
+                fontWeight = FontWeight.Medium,
+            )
+            if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
+            Text(
+                date(letter.time, true),
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (expanded) {
+            SelectionContainer {
+                Column {
+                    MessageImageBanner(message, display)
+                    message?.message?.invitation?.let { InvitationCard(model, letter, it) }
+                    if (message != null) MessageContent(message, display)
+                    else if (
+                        failure != null ||
+                            (letter.key == model.opened?.key &&
+                                !model.opening &&
+                                key !in session.jobs)
+                    )
+                        TextButton({
+                            session.failures.remove(key)
+                            model.loadExpanded(session, letter)
+                        }) {
+                            Text("Message unavailable. Retry")
+                        }
+                    else if (multiple)
+                        Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            message?.message?.let { MessageFiles(model, letter, it) }
         }
     }
 }

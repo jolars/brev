@@ -17,12 +17,26 @@ pub(super) struct Upload {
     path: String,
 }
 
+#[derive(Default, serde::Deserialize)]
+pub(super) struct Thread {
+    parent: Option<String>,
+    #[serde(default)]
+    references: Vec<String>,
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.is_ascii()
+        && !id.contains(['<', '>'])
+        && !id.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
 fn message(
     from: &str,
     recipients: (&str, &str),
     subject: &str,
     body: String,
-    parent: Option<String>,
+    thread: Thread,
     files: Vec<Upload>,
     calendar: Option<String>,
 ) -> Result<Message> {
@@ -39,6 +53,7 @@ fn message(
             from.parse::<Mailbox>()
                 .map_err(|_| "Check your email address.")?,
         )
+        .message_id(None)
         .subject(subject);
     let mut seen = std::collections::HashSet::new();
     for (field, copy) in [(to, false), (cc, true)] {
@@ -59,15 +74,17 @@ fn message(
             }
         }
     }
-    if let Some(id) = parent.filter(|s| {
-        !s.is_empty()
-            && s.is_ascii()
-            && !s.contains(['<', '>'])
-            && !s.chars().any(|c| c.is_control() || c.is_whitespace())
-    }) {
-        builder = builder
-            .in_reply_to(format!("<{id}>"))
-            .references(format!("<{id}>"));
+    if let Some(id) = thread.parent.filter(|id| valid_id(id)) {
+        let mut unique = std::collections::HashSet::new();
+        let chain = thread
+            .references
+            .iter()
+            .filter(|item| valid_id(item) && **item != id && unique.insert(*item))
+            .chain(std::iter::once(&id))
+            .map(|item| format!("<{item}>"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        builder = builder.in_reply_to(format!("<{id}>")).references(chain);
     }
     if let Some(reply) = calendar {
         let mime = ContentType::parse("text/calendar; charset=utf-8; method=REPLY").unwrap();
@@ -186,7 +203,7 @@ pub(super) fn send(
     recipients: (&str, &str),
     subject: &str,
     body: String,
-    parent: Option<String>,
+    thread: Thread,
     files: Vec<Upload>,
     calendar: Option<String>,
 ) -> Result<Value> {
@@ -195,14 +212,15 @@ pub(super) fn send(
         recipients,
         subject,
         body,
-        parent,
+        thread,
         files,
         calendar,
     )?;
+    let sent = json!({"messageId": msg.headers().get_raw("Message-ID").unwrap_or_default().trim_matches(['<', '>'])});
     let smtp = match account.provider {
         Provider::Ku => {
             ews(account, "CreateItem", &envelope(&msg.formatted()))?;
-            return Ok(json!({}));
+            return Ok(sent);
         }
         Provider::Fastmail => SmtpTransport::relay("smtp.fastmail.com"),
         Provider::Posteo => SmtpTransport::relay("posteo.de"),
@@ -224,12 +242,25 @@ pub(super) fn send(
     {
         return Ok(json!({"warning":"Sent, but saving a copy failed."}));
     }
-    Ok(json!({}))
+    Ok(sent)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn android_send_preserves_thread_headers() {
+        let request: super::super::Request = serde_json::from_value(json!({
+            "account": {"provider":"fastmail","address":"a@example.org","login":"a","secret":"test"},
+            "op":"send","to":"b@example.org","subject":"Re: Test","body":"Hi",
+            "parent":"b@example.org","references":["a@example.org"]
+        })).unwrap();
+        let super::super::Action::Send { thread, .. } = request.action else {
+            panic!()
+        };
+        assert_eq!(thread.parent.as_deref(), Some("b@example.org"));
+        assert_eq!(thread.references, ["a@example.org"]);
+    }
     #[test]
     fn reply_survives_ews_encoding() {
         let msg = message(
@@ -237,12 +268,20 @@ mod tests {
             ("b@example.org", ""),
             "Re: Tea & <coffee>",
             "Hälsningar".into(),
-            Some("123@example.org".into()),
+            Thread {
+                parent: Some("123@example.org".into()),
+                references: vec![
+                    "root@example.org".into(),
+                    "bad\r\nBcc: other".into(),
+                    "123@example.org".into(),
+                ],
+            },
             vec![],
             None,
         )
         .unwrap();
         let data = msg.formatted();
+        assert!(msg.headers().get_raw("Message-ID").is_some());
         let xml = envelope(&data);
         let doc = roxmltree::Document::parse(&xml).unwrap();
         let blob = doc
@@ -254,6 +293,10 @@ mod tests {
         assert_eq!(STANDARD.decode(blob).unwrap(), data);
         assert!(xml.contains("SendAndSaveCopy"));
         assert!(String::from_utf8_lossy(&data).contains("In-Reply-To: <123@example.org>"));
+        assert!(
+            String::from_utf8_lossy(&data)
+                .contains("References: <root@example.org> <123@example.org>")
+        );
     }
     #[test]
     fn multipart_reply_contains_both_files() {
@@ -271,7 +314,10 @@ mod tests {
             ("b@example.org", ""),
             "Test",
             "Hello".into(),
-            Some("id@example.org".into()),
+            Thread {
+                parent: Some("id@example.org".into()),
+                ..Default::default()
+            },
             files,
             None,
         )
@@ -297,7 +343,7 @@ mod tests {
             ("b@example.org", ""),
             "Accepted",
             "Yes".into(),
-            None,
+            Thread::default(),
             vec![],
             Some("BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n".into()),
         )
@@ -318,7 +364,7 @@ mod tests {
             ),
             "Hello",
             "Reply".into(),
-            None,
+            Thread::default(),
             vec![],
             None,
         )
@@ -337,7 +383,7 @@ mod tests {
                 ("b@example.org", ""),
                 "Hey\r\nBcc: other@example.org",
                 "hi".into(),
-                None,
+                Thread::default(),
                 vec![],
                 None,
             )

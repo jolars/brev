@@ -128,7 +128,8 @@ enum Action {
         cc: String,
         subject: String,
         body: String,
-        parent: Option<String>,
+        #[serde(flatten)]
+        thread: outgoing::Thread,
         #[serde(default)]
         files: Vec<outgoing::Upload>,
         calendar: Option<String>,
@@ -157,7 +158,7 @@ fn handle(input: &str) -> Result<Value> {
             cc,
             subject,
             body,
-            parent,
+            thread,
             files,
             calendar,
         } => outgoing::send(
@@ -165,7 +166,7 @@ fn handle(input: &str) -> Result<Value> {
             (&to, &cc),
             &subject,
             body,
-            parent,
+            thread,
             files,
             calendar,
         ),

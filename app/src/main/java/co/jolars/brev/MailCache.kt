@@ -113,6 +113,7 @@ internal class MailCache(
         val parent = folder(key, folder)
         val dir = File(parent, validity.toString())
         if (!dir.exists()) {
+            links.clear()
             check(parent.deleteRecursively() || !parent.exists())
             check(dir.mkdirs())
         }
@@ -129,6 +130,7 @@ internal class MailCache(
     }
 
     fun remove(key: String) {
+        links.clear()
         account(key).deleteRecursively()
     }
 
@@ -148,7 +150,35 @@ internal class MailCache(
             emptyList()
         }
 
+    // Keep only identifiers in memory for older blocks. Fetch full rows only for
+    // conversations represented in the current page or search results.
+    private val links = mutableMapOf<File, Map<Long, List<String>>>()
+
+    fun threadBlocks(key: String, folder: Folder) = current(key, folder)?.let(::blocks).orEmpty()
+
+    fun threadLinks(file: File) =
+        links.getOrPut(file) {
+            rows(file).associate { row ->
+                val ids =
+                    row.threadReferences() +
+                        listOfNotNull(row.optString("parent").takeIf { it.isNotBlank() })
+                row.getLong("uid") to ids
+            }
+        }
+
+    fun related(key: String, folder: Folder, file: File, ids: Set<Long>): List<Letter> {
+        if (current(key, folder) != file.parentFile) return emptyList()
+        val matches = rows(file).filter { it.getLong("uid") in ids }
+        return Page.parse(
+                key,
+                folder,
+                JSONObject().put("messages", JSONArray(matches)).put("before", 0),
+            )
+            .letters
+    }
+
     private fun write(file: File, rows: List<JSONObject>) {
+        links.remove(file)
         if (rows.isEmpty()) file.delete()
         else
             save(
@@ -204,7 +234,9 @@ internal class MailCache(
             val kept =
                 rows(file).filter { row ->
                     val uid = row.getLong("uid")
-                    val signed = if (row.has("files")) missing.remove(uid) else missing[uid]
+                    val signed =
+                        if (row.has("files") && row.has("references")) missing.remove(uid)
+                        else missing[uid]
                     if (signed == null) {
                         bodyFile(dir, uid, row.optLong("date")).delete()
                         changed = true

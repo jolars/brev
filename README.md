@@ -12,6 +12,17 @@ Brev shows saved mail as soon as you open a folder. Pull down to refresh. Search
 covers the sender, subject, and account of messages saved for the current
 folder.
 
+**Conversation view** groups replies within each account using the messages'
+reply headers. Open a conversation to read it in chronological order, including
+synced replies from Sent. The newest message and unread messages open expanded.
+Tap a sender to expand or collapse a message. The list shows a preview when the
+latest message body is saved on your phone. To list messages individually, turn
+off **Conversation view** in **Settings**.
+
+Swiping a conversation or using the reader's top toolbar moves all its messages
+in the current folder. One **Undo** restores them together. To move or reply to
+one message, open the three-dot menu beside its sender.
+
 Brev displays HTML when available. Open the three-dot menu in the top right of a
 message and choose **Plain text** or **Show HTML** to switch versions. In dark
 mode, choose **Original colors** to see the sender’s colors or **Use dark

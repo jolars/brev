@@ -20,6 +20,28 @@ import org.json.JSONObject
 
 internal class MailNotice(val text: String, val undo: (() -> Unit)? = null)
 
+internal class ReaderSession(val conversation: Conversation) {
+    var messages by mutableStateOf(conversation.messages)
+    val expanded =
+        mutableStateMapOf<String, Boolean>().apply {
+            conversation.expanded.forEach { put(it, true) }
+        }
+    val bodies = mutableStateMapOf<String, ReaderBody>()
+    val failures = mutableStateMapOf<String, String>()
+    val jobs = mutableStateMapOf<String, Job>()
+    private val displays = mutableMapOf<String, MessageDisplay>()
+
+    // Lazy rows leave composition when scrolled off screen. Image permission
+    // and format choices belong to this message for the life of the reader.
+    fun display(letter: Letter, trusted: Boolean): MessageDisplay {
+        val previous = displays[letter.key]
+        if (previous != null && previous.trusted == trusted) return previous
+        return MessageDisplay(trusted).also { displays[letter.key] = it }
+    }
+
+    fun contains(letter: Letter) = messages.any { it.key == letter.key }
+}
+
 class MailModel
 internal constructor(
     application: Application,
@@ -111,8 +133,15 @@ internal constructor(
     }
 
     var adding by mutableStateOf(false)
-    var opened by mutableStateOf<Letter?>(null)
-    internal var body by mutableStateOf<ReaderBody?>(null)
+    internal var reader by mutableStateOf<ReaderSession?>(null)
+        private set
+
+    val opened
+        get() = reader?.messages?.lastOrNull()
+
+    internal val body
+        get() = reader?.let { it.bodies[it.messages.last().key] }
+
     internal var opening by mutableStateOf(false)
         private set
 
@@ -142,19 +171,58 @@ internal constructor(
 
     private var hits by mutableStateOf<List<Letter>?>(null)
 
-    internal fun mailboxRows(exiting: Set<String>): List<Letter> {
-        val term = query.trim()
-        val candidates =
-            if (term.isEmpty()) rows
-            else (rows.filter { it.matches(term) } + hits.orEmpty()).distinctBy { it.key }
-        return candidates.filterNot { it.key in client.moving && it.key !in exiting }
+    var threaded by mutableStateOf(preferences.getBoolean("conversationView", true))
+        private set
+
+    fun setConversationView(enabled: Boolean) {
+        preferences.edit { putBoolean("conversationView", enabled) }
+        threaded = enabled
     }
 
+    private var related by mutableStateOf(emptyList<Letter>())
+    private var revision by mutableIntStateOf(0)
+
+    private fun candidates(): List<Letter> {
+        val term = query.trim()
+        return if (term.isEmpty()) rows
+        else
+            (rows.filter { it.matches(term) } +
+                    hits.orEmpty().filter {
+                        it.folder == folder &&
+                            it.matches(term) &&
+                            (selected == null || selected == it.owner)
+                    })
+                .distinctBy { it.key }
+    }
+
+    internal fun mailboxRows(exiting: Set<String>): List<Conversation> {
+        fun visible(letter: Letter) = letter.key !in client.moving || letter.key in exiting
+        val seeds = candidates().filter(::visible)
+        if (!threaded) return seeds.map { Conversation(it, listOf(it)) }
+        return conversations(seeds, (rows + related).filter(::visible))
+    }
+
+    internal suspend fun preview(letter: Letter) = client.preview(letter)
+
     init {
+        viewModelScope.launch {
+            snapshotFlow { revision to if (threaded) candidates() else emptyList() }
+                .collectLatest { (_, seeds) ->
+                    related =
+                        try {
+                            client.relatedMessages(seeds)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                }
+        }
         viewModelScope.launch {
             client.results.collect { (move, error) ->
                 if (error != null) showNotice(error)
                 else {
+                    related = related.filterNot { it.key == move.key }
                     rows = rows.filterNot { it.key == move.key }
                     hits = hits?.filterNot { it.key == move.key }
                     if (
@@ -191,6 +259,10 @@ internal constructor(
         }
         viewModelScope.launch {
             client.updates.collect { (key, target) ->
+                if (
+                    threaded && (folder == target || target == Folder.Sent || folder == Folder.Sent)
+                )
+                    revision++
                 launch {
                     snapshotFlow { busy }.first { !it }
                     if (target != folder || (selected != null && selected != key)) return@launch
@@ -305,6 +377,8 @@ internal constructor(
         work {
             if (selected != owner || folder != target) {
                 query = ""
+                hits = null
+                related = emptyList()
                 rows = emptyList()
                 older = emptyMap()
             }
@@ -379,26 +453,62 @@ internal constructor(
         older = older + results.mapValues { it.value.before }
     }
 
-    fun open(letter: Letter) = work {
+    internal fun open(conversation: Conversation) = work {
         opening = true
-        opened = letter
-        body = null
+        val session = ReaderSession(conversation)
+        reader = session
+        readMessage(session, conversation.latest)
+    }
+
+    internal fun closeReader() {
+        reader?.jobs?.values?.toList()?.forEach { it.cancel() }
+        reader = null
+        notice = null
+    }
+
+    internal fun loadExpanded(session: ReaderSession, letter: Letter) {
+        val key = letter.key
+        if (
+            reader !== session ||
+                key in session.bodies ||
+                key in session.jobs ||
+                (opening && key == opened?.key)
+        )
+            return
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    readMessage(session, letter)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    session.failures[key] = (e as? MailFailure)?.message ?: "Message unavailable"
+                } finally {
+                    session.jobs.remove(key)
+                }
+            }
+        session.jobs[key] = job
+        job.start()
+    }
+
+    private suspend fun readMessage(session: ReaderSession, letter: Letter) {
         val prepared = client.read(letter).prepareReader()
         val text = prepared.message
-        if (opened?.key != letter.key) return@work
-        body = prepared
+        if (reader !== session) return
+        session.bodies[letter.key] = prepared
         if (!letter.seen) mark(letter, true)
         val calendar =
             text.files.firstOrNull { it.mime == "text/calendar" || it.name.endsWith(".ics", true) }
-        if (calendar != null && calendar.size <= 512 * 1024 && opened?.key == letter.key) {
+        if (calendar != null && calendar.size <= 512 * 1024 && reader === session) {
             val file = retrieve(letter, calendar)
             try {
                 val invitation =
                     withContext(Dispatchers.IO) {
                         runCatching { parseInvitation(file.readText()) }.getOrNull()
                     }
-                if (opened?.key == letter.key)
-                    body = prepared.copy(message = text.copy(invitation = invitation))
+                if (reader === session)
+                    session.bodies[letter.key] =
+                        prepared.copy(message = text.copy(invitation = invitation))
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -416,6 +526,7 @@ internal constructor(
                     "$label: $title",
                     "$from responded to $title: $label.",
                     letter.parent,
+                    references = letter.references,
                 )
                 .request()
         val result = client.call(letter.owner, request.put("calendar", event.reply(from, choice)))
@@ -426,7 +537,11 @@ internal constructor(
         client.call(letter.owner, letter.request("seen").put("seen", seen))
         rows = rows.map { if (it.key == letter.key) it.copy(seen = seen) else it }
         hits = hits?.map { if (it.key == letter.key) it.copy(seen = seen) else it }
-        if (opened?.key == letter.key) opened = letter.copy(seen = seen)
+        related = related.map { if (it.key == letter.key) it.copy(seen = seen) else it }
+        reader?.let { session ->
+            session.messages =
+                session.messages.map { if (it.key == letter.key) it.copy(seen = seen) else it }
+        }
     }
 
     fun toggle(letter: Letter) = work {
@@ -439,15 +554,16 @@ internal constructor(
     internal val undoable
         get() = client.undoable
 
-    internal fun undo(move: Move) = client.undo(move)
+    internal fun undo(move: MoveBatch) = client.undo(move)
 
-    fun move(letter: Letter, action: SwipeAction) {
-        if (!action.availableIn(letter.folder) || letter.key in client.moving) return
-        client.move(letter, action)
-        if (opened?.key == letter.key) {
-            opened = null
-            body = null
-        }
+    internal fun move(letters: List<Letter>, action: SwipeAction) {
+        if (
+            letters.isEmpty() ||
+                letters.any { !action.availableIn(it.folder) || it.key in client.moving }
+        )
+            return
+        client.move(letters, action)
+        if (reader != null) closeReader()
         notice = null
     }
 
@@ -496,7 +612,7 @@ internal constructor(
     ) = work {
         val file = retrieve(letter, attachment)
         if (save == null) {
-            if (opened?.key == letter.key) app.exportFile(file, attachment, share)
+            if (reader?.contains(letter) == true) app.exportFile(file, attachment, share)
             else file.parentFile?.deleteRecursively()
         } else {
             try {
@@ -519,7 +635,7 @@ internal constructor(
             throw MailFailure("Embedded images exceed 8 MiB. Open them individually.")
         val inline = mutableMapOf<String, String>()
         for (image in images) {
-            if (opened?.key != letter.key) return@work
+            if (reader?.contains(letter) != true) return@work
             val file = retrieve(letter, image)
             try {
                 inline[image.cid] =
@@ -532,15 +648,17 @@ internal constructor(
             }
         }
         val prepared = message.copy(inline = inline).prepareReader()
-        if (opened?.key == letter.key) body = prepared
+        reader?.bodies?.set(letter.key, prepared)
     }
 
     fun replyAll(letter: Letter) = work {
         val fresh = client.withRecipients(letter)
-        if (opened?.key != letter.key) return@work
+        if (reader?.contains(letter) != true) return@work
         val reply = Draft.replyAll(fresh, accounts.map { it.key })
         if (reply.to.isBlank()) throw MailFailure("No other recipients to reply to.")
-        opened = fresh
+        reader?.let { session ->
+            session.messages = session.messages.map { if (it.key == fresh.key) fresh else it }
+        }
         draft = reply
     }
 
@@ -575,5 +693,32 @@ internal constructor(
             }
         draft = null
         showNotice(result.optString("warning", "Sent"))
+        val id = result.optString("messageId")
+        if (threaded && id.isNotBlank()) refreshSent(message, id)
+    }
+
+    private fun refreshSent(draft: Draft, id: String) {
+        val session = reader
+        viewModelScope.launch {
+            try {
+                val sent = client.page(draft.from, Folder.Sent, 0, notify = true)
+                if (
+                    session == null ||
+                        reader !== session ||
+                        draft.parent.isBlank() ||
+                        session.conversation.anchor.owner != draft.from
+                )
+                    return@launch
+                val copy = sent.letters.firstOrNull { it.parent == id } ?: return@launch
+                if (session.contains(copy)) return@launch
+                session.messages = (session.messages + copy).sortedBy { it.time }
+                session.expanded[copy.key] = true
+                loadExpanded(session, copy)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Sending succeeded. The normal header sync will pick up the copy later.
+            }
+        }
     }
 }

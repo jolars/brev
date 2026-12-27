@@ -1,0 +1,103 @@
+package co.jolars.brev
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConversationsTest {
+    @Test
+    fun displayChoicesAreScopedToOneMessageAndReaderSession() {
+        val first = letter(1, "original")
+        val reply = letter(2, "reply", "original")
+        val conversation = Conversation(reply, listOf(first, reply))
+        val session = ReaderSession(conversation)
+        session.display(first, false).images = true
+        assertTrue(session.display(first.copy(seen = false), false).images)
+        assertFalse(session.display(reply, false).images)
+        assertFalse(ReaderSession(conversation).display(first, false).images)
+        assertTrue(session.display(reply, true).images)
+        assertFalse(session.display(reply, false).images)
+    }
+
+    private fun letter(uid: Long, id: String, vararg refs: String) =
+        Letter(
+            "me@example.org",
+            Folder.Inbox,
+            uid,
+            1,
+            "Ada",
+            "ada@example.org",
+            "ada@example.org",
+            id,
+            "Meeting",
+            uid * 1000,
+            true,
+            0,
+            references = refs.toList(),
+        )
+
+    @Test
+    fun followsMissingAncestorsAndBridgesWithoutMatchingBySubject() {
+        val root = letter(1, "root")
+        val sibling = letter(2, "sibling", "missing").copy(seen = false)
+        val bridge = letter(3, "bridge", "root", "missing").copy(folder = Folder.Sent)
+        val latest = letter(4, "latest", "sibling").copy(name = "Bob")
+        val other = letter(5, "unrelated")
+        val grouped = conversations(listOf(root, latest, other), listOf(bridge, sibling))
+        assertEquals(2, grouped.size)
+        assertEquals(other, grouped.first().latest)
+        val thread = grouped.last()
+        assertEquals(listOf(root, sibling, bridge, latest), thread.messages)
+        assertEquals(listOf(root, sibling, latest), thread.members)
+        assertEquals("Ada, Me, Bob", thread.participants)
+        assertEquals(setOf(sibling.key, latest.key), thread.expanded)
+        assertTrue(thread.unread)
+    }
+
+    @Test
+    fun accountsAndMissingIdsStaySeparate() {
+        val root = letter(1, "root")
+        val other = letter(2, "child", "root").copy(owner = "work@example.org")
+        val rows = listOf(root, other, letter(3, ""), letter(4, ""))
+        assertEquals(4, conversations(rows, rows).size)
+    }
+
+    @Test
+    fun searchKeepsContextButDoesNotReturnUnmatchedThreadsOrDuplicateCopies() {
+        val match = letter(1, "original")
+        val sent = letter(4, "reply", "original").copy(folder = Folder.Sent)
+        val copy = match.copy(folder = Folder.Archive)
+        val thread =
+            conversations(listOf(match), listOf(copy, sent, match, letter(5, "other"))).single()
+        assertEquals(listOf(match, sent), thread.messages)
+        assertEquals(listOf(match), thread.members)
+        assertEquals(match, thread.anchor)
+        assertEquals(sent, thread.latest)
+    }
+
+    @Test
+    fun repliesKeepOrderedUniqueAncestorsWhileForwardsStartNewThreads() {
+        val data =
+            JSONObject(
+                """{"before":0,"messages":[{"uid":7,"validity":2,"seen":true,
+        "parent":"newest","references":["root","middle"],"inReplyTo":["middle","direct"],"to":["me@example.org"],"replyTo":["a@example.org"]}]}"""
+            )
+        val letter = Page.parse("me@example.org", Folder.Inbox, data).letters.single()
+        for (draft in listOf(Draft.replyTo(letter), Draft.replyAll(letter, listOf(letter.owner)))) {
+            assertEquals("newest", draft.request().getString("parent"))
+            assertEquals(listOf("root", "middle", "direct"), draft.references)
+            assertEquals(3, draft.request().getJSONArray("references").length())
+        }
+        val forward = Draft.forward(letter, MessageBody("body"), "today")
+        assertTrue(forward.parent.isEmpty())
+        assertTrue(forward.references.isEmpty())
+    }
+
+    @Test
+    fun batchCannotCrossAccounts() {
+        val move = Move("home", Folder.Inbox, 1, 1, SwipeAction.Archive)
+        assertThrows(IllegalArgumentException::class.java) {
+            MoveBatch(listOf(move, move.copy(owner = "work")))
+        }
+    }
+}

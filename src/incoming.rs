@@ -105,7 +105,9 @@ fn summary(header: &[u8], sent: bool) -> Value {
         "cc":addresses(msg.cc()),
         "subject":msg.subject().unwrap_or_default(),
         "date":msg.date().map(|d|d.to_timestamp()).unwrap_or_default(),
-        "parent":msg.message_id().unwrap_or_default()
+        "parent":msg.message_id().unwrap_or_default(),
+        "references":msg.references().as_text_list().unwrap_or_default(),
+        "inReplyTo":msg.in_reply_to().as_text_list().unwrap_or_default()
     })
 }
 
@@ -452,7 +454,7 @@ mod tests {
 
     #[test]
     fn header_decoding_and_reply_identity() {
-        let raw=b"From: Ada <a@example.org>\r\nTo: b@example.org, c@example.org\r\nCc: d@example.org\r\nBcc: secret@example.org\r\nReply-To: team@example.org\r\nSubject: =?utf-8?Q?H=C3=A4lsning?=\r\nMessage-ID: <xyz@a>\r\n\r\n";
+        let raw=b"From: Ada <a@example.org>\r\nTo: b@example.org, c@example.org\r\nCc: d@example.org\r\nBcc: secret@example.org\r\nReply-To: team@example.org\r\nSubject: =?utf-8?Q?H=C3=A4lsning?=\r\nMessage-ID: <xyz@a>\r\nReferences: <first@a> <second@a>\r\nIn-Reply-To: <second@a>\r\n\r\n";
         let row = summary(raw, false);
         assert_eq!(row["subject"], "Hälsning");
         assert_eq!(row["name"], "Ada");
@@ -461,6 +463,8 @@ mod tests {
         assert!(!row.to_string().contains("secret@example.org"));
         assert_eq!(row["reply"], "team@example.org");
         assert_eq!(row["parent"], "xyz@a");
+        assert_eq!(row["references"], json!(["first@a", "second@a"]));
+        assert_eq!(row["inReplyTo"], json!(["second@a"]));
         assert_eq!(summary(raw, true)["address"], "b@example.org");
     }
     #[test]

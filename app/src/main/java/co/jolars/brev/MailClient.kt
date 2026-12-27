@@ -41,7 +41,7 @@ internal class MailClient(
     private val drains = mutableMapOf<String, Mutex>()
     private val queue = mutableListOf<Move>()
     val moving = mutableStateMapOf<String, Move>()
-    var undoable by mutableStateOf<Move?>(null, referentialEqualityPolicy())
+    var undoable by mutableStateOf<MoveBatch?>(null, referentialEqualityPolicy())
         private set
 
     private var timeout: Job? = null
@@ -199,69 +199,75 @@ internal class MailClient(
         undoable = null
     }
 
-    private fun commit(move: Move) {
-        if (undoable !== move) return
+    private fun commit(batch: MoveBatch) {
+        if (undoable !== batch) return
         clearUndo()
-        moveScope.launch { drain(move.owner) }
+        moveScope.launch { drain(batch.owner) }
     }
 
-    fun undo(move: Move) {
-        if (undoable !== move) return
-        cancelling.add(move.key)
+    fun undo(batch: MoveBatch) {
+        if (undoable !== batch) return
+        cancelling.addAll(batch.keys)
         clearUndo()
         moveScope.launch {
             try {
                 writing.withLock {
-                    if (moving[move.key] !== move) return@launch
+                    if (!batch.moves.all { moving[it.key] === it }) return@launch
                     onDisk {
                         saveMoves(
-                            move.owner,
-                            queue.filter { it.owner == move.owner && it !== move },
+                            batch.owner,
+                            queue.filter { it.owner == batch.owner && it.key !in batch.keys },
                         )
                     }
-                    queue.remove(move)
-                    moving.remove(move.key)
+                    queue.removeAll { it.key in batch.keys }
+                    batch.keys.forEach(moving::remove)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                results.emit(MoveResult(move, "Could not undo this move."))
+                results.emit(MoveResult(batch.moves.first(), "Could not undo this move."))
             } finally {
-                cancelling.remove(move.key)
+                cancelling.removeAll(batch.keys)
             }
-            drain(move.owner)
+            drain(batch.owner)
         }
     }
 
     // The UI hides the row synchronously. Persist before starting IMAP, independently
     // of the account request lock so rapid swipes survive slow connections.
-    fun move(letter: Letter, action: SwipeAction) {
-        val move = Move(letter.owner, letter.folder, letter.validity, letter.uid, action)
-        if (move.key in moving) return
+    fun move(letters: List<Letter>, action: SwipeAction) {
+        val batch =
+            MoveBatch(letters.map { Move(it.owner, it.folder, it.validity, it.uid, action) })
+        if (batch.keys.any { it in moving }) return
         undoable?.let(::commit)
-        moving[move.key] = move
-        undoable = move
+        batch.moves.forEach { moving[it.key] = it }
+        undoable = batch
         timeout = moveScope.launch {
             delay(5000)
-            commit(move)
+            commit(batch)
         }
         moveScope.launch {
             try {
                 writing.withLock {
-                    if (moving[move.key] !== move) return@launch
-                    onDisk { saveMoves(move.owner, queue.filter { it.owner == move.owner } + move) }
-                    queue.add(move)
+                    if (!batch.moves.all { moving[it.key] === it }) return@launch
+                    onDisk {
+                        saveMoves(
+                            batch.owner,
+                            queue.filter { it.owner == batch.owner } + batch.moves,
+                        )
+                    }
+                    queue.addAll(batch.moves)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (undoable === move) clearUndo()
-                moving.remove(move.key)
-                results.emit(MoveResult(move, "Could not save this move."))
+                if (undoable === batch) clearUndo()
+                batch.keys.forEach(moving::remove)
+                results.emit(MoveResult(batch.moves.first(), "Could not save this move."))
                 return@launch
             }
             if (background) runCatching { scheduleSync(app, MOVES) }
-            if (drains[move.owner]?.isLocked != true) drain(move.owner)
+            if (drains[batch.owner]?.isLocked != true) drain(batch.owner)
         }
     }
 
@@ -277,7 +283,7 @@ internal class MailClient(
             while (true) {
                 val move = queue.firstOrNull { it.owner == key } ?: return
                 // Both the Android retry job and foreground sync use this gate.
-                if (undoable === move || move.key in cancelling) return
+                if (undoable?.keys?.contains(move.key) == true || move.key in cancelling) return
                 lock(key).withLock {
                     if (moving[move.key] !== move) return
                     val account = accounts.first { it.key == key }
@@ -348,6 +354,52 @@ internal class MailClient(
             null
         }
     }
+
+    suspend fun preview(letter: Letter): String? = onDisk {
+        runCatching {
+                body(letter, settings.bodies(letter.owner))
+                    ?.text
+                    ?.take(240)
+                    ?.trim()
+                    ?.replace(Regex("\\s+"), " ")
+            }
+            .getOrNull()
+    }
+
+    suspend fun relatedMessages(seeds: List<Letter>): List<Letter> =
+        withContext(Dispatchers.Default) {
+            val result = mutableListOf<Letter>()
+            for ((key, letters) in seeds.groupBy { it.owner }) {
+                val source = letters.first().folder
+                val folders =
+                    if (source == Folder.Sent) listOf(source, Folder.Inbox, Folder.Archive)
+                    else listOf(source, Folder.Sent)
+                val index = ThreadIndex()
+                letters.forEach { index.link(it.threadIds()) }
+                val blocks = folders.flatMap { folder ->
+                    onDisk { threadBlocks(key, folder) }
+                        .map { file ->
+                            Triple(folder, file, onDisk { threadLinks(file) })
+                        }
+                }
+                blocks.forEach { (_, _, links) -> links.values.forEach(index::link) }
+                val roots = letters.flatMap { it.threadIds() }.mapTo(hashSetOf(), index::root)
+                val loaded = letters.mapTo(hashSetOf()) { it.uid }
+                for ((folder, file, links) in blocks) {
+                    val matching =
+                        links
+                            .filter { (uid, ids) ->
+                                (source != folder || uid !in loaded) &&
+                                    ids.isNotEmpty() &&
+                                    index.root(ids.first()) in roots
+                            }
+                            .keys
+                    if (matching.isNotEmpty())
+                        result += onDisk { related(key, folder, file, matching) }
+                }
+            }
+            result
+        }
 
     // Older cached headers predate To and Cc. Upgrade just this message on demand.
     suspend fun withRecipients(letter: Letter): Letter {

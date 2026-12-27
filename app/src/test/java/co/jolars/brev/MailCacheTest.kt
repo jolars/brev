@@ -35,6 +35,7 @@ class MailCacheTest {
                             .put("date", 100)
                             .put("size", 500)
                             .put("files", JSONArray())
+                            .put("references", JSONArray())
                     }
                 ),
             )
@@ -78,6 +79,27 @@ class MailCacheTest {
         cache.saveMoves("a", listOf(second))
         cache.remove("a")
         assertTrue(cache.moves("a").isEmpty())
+    }
+
+    @Test
+    fun conversationUpgradeKeepsOldMailAndInvalidatesCachedLinks() {
+        val cache = cache()
+        val old = page(1..1)
+        val row = old.getJSONArray("messages").getJSONObject(0)
+        row.put("parent", "reply").remove("references")
+        cache.put("a", Folder.Inbox, old)
+        val block = cache.threadBlocks("a", Folder.Inbox).single()
+        assertEquals(listOf("reply"), cache.threadLinks(block)[1L])
+        assertEquals(listOf(1L), cache.reconcile("a", Folder.Inbox, 2, listOf(1L)))
+        assertEquals("Letter 1", cache.local("a", Folder.Inbox)!!.letters.single().subject)
+        row.put("references", JSONArray().put("root"))
+        cache.put("a", Folder.Inbox, old)
+        assertEquals(listOf("root", "reply"), cache.threadLinks(block)[1L])
+        assertTrue(cache.reconcile("a", Folder.Inbox, 2, listOf(1L)).isEmpty())
+        assertEquals(
+            listOf("root"),
+            cache.related("a", Folder.Inbox, block, setOf(1L)).single().references,
+        )
     }
 
     @Test
