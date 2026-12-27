@@ -55,3 +55,18 @@ internal class MoveBatch(val moves: List<Move>) {
         require(keys.size == moves.size && moves.all { it.owner == owner && it.action == action })
     }
 }
+
+// One undo window spans the selection. Each account still has its own durable queue.
+internal class MoveGroup(letters: List<Letter>, val action: SwipeAction) {
+    val batches =
+        letters
+            .groupBy { it.owner }
+            .mapValues { (owner, messages) ->
+                MoveBatch(messages.map { Move(owner, it.folder, it.validity, it.uid, action) })
+            }
+    val keys = batches.values.flatMapTo(hashSetOf()) { it.keys }
+
+    init {
+        require(letters.isNotEmpty())
+    }
+}

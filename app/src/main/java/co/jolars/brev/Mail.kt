@@ -138,6 +138,12 @@ data class Letter(
     val sender
         get() = name.ifBlank { address.ifBlank { "Unknown sender" } }
 
+    val initial: String
+        get() {
+            val label = sender.trim()
+            return String(Character.toChars(Character.toUpperCase(label.codePointAt(0))))
+        }
+
     val title
         get() = subject.ifBlank { "(No subject)" }
 

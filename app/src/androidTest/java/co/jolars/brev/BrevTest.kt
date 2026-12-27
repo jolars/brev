@@ -337,6 +337,56 @@ class BrevTest {
     }
 
     @Test
+    fun senderSelectionMovesAcrossAccountsWithOneUndo() {
+        val store = AccountStore(app, "selection-test")
+        val accounts =
+            listOf("Ada", "Bo").map { Account(Provider.Fastmail, "$it@example.org", it, "fake") }
+        accounts.forEach { store.cache.remove(it.key) }
+        store.save(accounts)
+        val calls = CopyOnWriteArrayList<String>()
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { account, _, request ->
+                calls.add(request.getString("op"))
+                JSONObject(
+                    """{"before":0,"messages":[{"uid":1,"validity":2,"name":"${account.login}","subject":"From ${account.login}","seen":false}]}"""
+                )
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        val ada = ui.onNodeWithContentDescription("Select From Ada")
+        val bo = ui.onNodeWithText("From Bo")
+        ada.performClick()
+        ui.onNodeWithText("1 selected").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Compose").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Deselect From Ada").performClick()
+        ui.onNodeWithContentDescription("Search mail").assertIsDisplayed()
+        for (action in listOf("Archive", "Delete")) {
+            ada.performClick()
+            bo.performClick()
+            ui.onNodeWithText("2 selected").assertIsDisplayed()
+            bo.performTouchInput { swipeLeft() }
+            ui.onNodeWithText("2 selected").assertIsDisplayed()
+            ui.onNodeWithContentDescription("$action selected").performClick()
+            bo.assertDoesNotExist()
+            ada.assertDoesNotExist()
+            ui.waitUntil(3000) { accounts.all { store.cache.moves(it.key).size == 1 } }
+            ui.onNodeWithText("Undo").performClick()
+            ui.waitUntil(3000) {
+                ui.onAllNodesWithContentDescription("Select From Bo")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty() &&
+                    ui.onAllNodesWithContentDescription("Select From Ada")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+            }
+            assertTrue(accounts.all { store.cache.moves(it.key).isEmpty() })
+        }
+        assertTrue(calls.all { it == "list" })
+        store.save(emptyList())
+    }
+
+    @Test
     fun conversationIncludesSentAndUndoesOnlyMovesFromTheCurrentFolder() {
         val store = AccountStore(app, "conversation-test")
         val account = Account(Provider.Fastmail, "me@example.org", "me", "fake")

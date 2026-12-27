@@ -571,7 +571,7 @@ internal constructor(
     internal val undoable
         get() = client.undoable
 
-    internal fun undo(move: MoveBatch) = client.undo(move)
+    internal fun undo(move: MoveGroup) = client.undo(move)
 
     internal fun move(letters: List<Letter>, action: SwipeAction) {
         if (

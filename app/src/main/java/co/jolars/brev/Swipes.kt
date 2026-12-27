@@ -113,12 +113,14 @@ internal fun SwipeRow(
     model: MailModel,
     letter: Letter,
     exit: SwipeExit?,
+    selecting: Boolean,
     onCommit: (SwipeExit) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val settings = model.swipes
     val enabled =
         exit == null &&
+            !selecting &&
             !model.busy &&
             (settings.left.availableIn(letter.folder) || settings.right.availableIn(letter.folder))
     var drag by remember(settings, enabled) { mutableFloatStateOf(0f) }

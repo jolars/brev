@@ -176,6 +176,10 @@ internal fun Brev(model: MailModel) {
     val density = LocalDensity.current
     var inset by remember { mutableStateOf(0.dp) }
     val listState = key(model.folder, model.selected, model.query) { rememberLazyListState() }
+    var selection by
+        rememberSaveable(model.folder.name, model.selected, model.query) {
+            mutableStateOf(emptySet<String>())
+        }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val mailbox =
         !settingsOpen &&
@@ -231,7 +235,17 @@ internal fun Brev(model: MailModel) {
                         draft != null -> Composer(model, draft, inset)
                         message != null -> Reader(model, message, inset)
                         settingsOpen -> Settings(model, inset) { settingsOpen = false }
-                        else -> Inbox(model, listState, openDrawer, inset) { settingsOpen = true }
+                        else ->
+                            Inbox(
+                                model,
+                                listState,
+                                openDrawer,
+                                inset,
+                                selection,
+                                { selection = it },
+                            ) {
+                                settingsOpen = true
+                            }
                     }
                 }
                 Column(
@@ -244,7 +258,7 @@ internal fun Brev(model: MailModel) {
                         model.accountsLoaded &&
                             !model.adding &&
                             model.accounts.isNotEmpty() &&
-                            (mailbox || message != null || draft != null)
+                            ((mailbox && selection.isEmpty()) || message != null || draft != null)
                     )
                         MailActions(model, draft, message)
                     SlidingNotice(model.sendWindow) { SendCountdown(it) }

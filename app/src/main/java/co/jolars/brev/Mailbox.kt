@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,63 @@ private fun date(time: Long, full: Boolean = false): String {
     return stamp.format(DateTimeFormatter.ofPattern(pattern))
 }
 
+@Composable
+private fun SenderIcon(
+    conversation: Conversation,
+    selected: Boolean,
+    enabled: Boolean,
+    toggle: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val sender = conversation.anchor
+    val label = (if (selected) "Deselect " else "Select ") + conversation.latest.title
+    IconToggleButton(
+        checked = selected,
+        onCheckedChange = { toggle() },
+        enabled = enabled,
+        modifier = Modifier.padding(horizontal = 10.dp).semantics { contentDescription = label },
+    ) {
+        Box(
+            Modifier.size(40.dp)
+                .background(
+                    if (selected) colors.primary else colors.surfaceContainerHighest,
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon(Icons.Default.Check, null, tint = colors.onPrimary)
+            else Text(sender.initial, color = colors.onSurface, fontSize = 18.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, clear: () -> Unit) {
+    fun move(action: SwipeAction) {
+        model.move(selected.flatMap { it.members }, action)
+        clear()
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Tool(Icons.Default.Close, "Clear selection", action = clear)
+        Text(
+            "${selected.size} selected",
+            Modifier.weight(1f).padding(start = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (SwipeAction.Archive.availableIn(model.folder)) {
+            IconButton({ move(SwipeAction.Archive) }, enabled = !model.busy) {
+                Icon(painterResource(R.drawable.archive), "Archive selected")
+            }
+        }
+        if (SwipeAction.Delete.availableIn(model.folder)) {
+            Tool(Icons.Default.Delete, "Delete selected", !model.busy) { move(SwipeAction.Delete) }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Inbox(
@@ -61,6 +119,8 @@ fun Inbox(
     listState: LazyListState,
     openDrawer: () -> Unit,
     inset: Dp,
+    selection: Set<String>,
+    select: (Set<String>) -> Unit,
     openSettings: () -> Unit,
 ) {
     val search = model.query.isNotBlank()
@@ -72,58 +132,72 @@ fun Inbox(
     val exits = remember(listState) { mutableStateMapOf<String, SwipeExit>() }
     val scope = rememberCoroutineScope()
     val rows by remember(model, listState) { derivedStateOf { model.mailboxRows(exits.keys) } }
+    val selected =
+        if (selection.isEmpty()) emptyList() else rows.filter { it.anchor.key in selection }
+    val selecting = selected.isNotEmpty()
+    if (selected.size != selection.size) {
+        LaunchedEffect(selection, selected) {
+            select(selected.mapTo(mutableSetOf()) { it.anchor.key })
+        }
+    }
+    fun clearSelection() = select(emptySet())
     val enabled = !model.busy
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
-    BackHandler(model.query.isNotEmpty()) { clearSearch() }
+    BackHandler(model.query.isNotEmpty() || selecting) {
+        if (selecting) clearSelection() else clearSearch()
+    }
     Box(Modifier.fillMaxSize()) {
         Column {
-            Row(
-                Modifier.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tool(Icons.Default.Menu, "Mailboxes", enabled) {
-                    focus.clearFocus()
-                    openDrawer()
-                }
-                val colors = MaterialTheme.colorScheme
-                BasicTextField(
-                    value = model.query,
-                    onValueChange = { model.query = it },
-                    modifier =
-                        Modifier.weight(1f)
-                            .padding(vertical = 6.dp)
-                            .background(colors.surfaceContainerHigh, CircleShape)
-                            .heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Search mail" },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary),
-                    singleLine = true,
-                    decorationBox = { field ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier.weight(1f).padding(horizontal = 18.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (model.query.isEmpty())
-                                    Text(
-                                        "Search mail",
-                                        Modifier.align(Alignment.Center),
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                field()
+            if (selecting) SelectionToolbar(model, selected, ::clearSelection)
+            else
+                Row(
+                    Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Tool(Icons.Default.Menu, "Mailboxes", enabled) {
+                        focus.clearFocus()
+                        openDrawer()
+                    }
+                    val colors = MaterialTheme.colorScheme
+                    BasicTextField(
+                        value = model.query,
+                        onValueChange = { model.query = it },
+                        modifier =
+                            Modifier.weight(1f)
+                                .padding(vertical = 6.dp)
+                                .background(colors.surfaceContainerHigh, CircleShape)
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = "Search mail" },
+                        textStyle =
+                            MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                        cursorBrush = SolidColor(colors.primary),
+                        singleLine = true,
+                        decorationBox = { field ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.weight(1f).padding(horizontal = 18.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (model.query.isEmpty())
+                                        Text(
+                                            "Search mail",
+                                            Modifier.align(Alignment.Center),
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    field()
+                                }
+                                if (model.query.isNotEmpty())
+                                    Tool(Icons.Default.Close, "Clear search") { clearSearch() }
                             }
-                            if (model.query.isNotEmpty())
-                                Tool(Icons.Default.Close, "Clear search") { clearSearch() }
-                        }
-                    },
-                )
-                Tool(Icons.Default.Settings, "Settings", enabled) {
-                    focus.clearFocus()
-                    openSettings()
+                        },
+                    )
+                    Tool(Icons.Default.Settings, "Settings", enabled) {
+                        focus.clearFocus()
+                        openSettings()
+                    }
                 }
-            }
             Row(
                 Modifier.horizontalScroll(key(model.folder.custom) { rememberScrollState() })
                     .padding(horizontal = 18.dp),
@@ -135,7 +209,7 @@ fun Inbox(
                 shortcuts.forEach { folder ->
                     FilterChip(
                         selected = model.folder == folder,
-                        enabled = enabled,
+                        enabled = enabled && !selecting,
                         label = {
                             Text(
                                 folder.label,
@@ -185,10 +259,16 @@ fun Inbox(
                         val letter = conversation.anchor
                         val latest = conversation.latest
                         val exit = exits[letter.key]
+                        val checked = letter.key in selection
+                        fun toggle() {
+                            focus.clearFocus()
+                            select(if (checked) selection - letter.key else selection + letter.key)
+                        }
                         SwipeRow(
                             model,
                             letter,
                             exit,
+                            selecting,
                             onCommit = { animation ->
                                 if (letter.key !in exits) {
                                     conversation.members.forEach { exits[it.key] = animation }
@@ -203,25 +283,24 @@ fun Inbox(
                                 }
                             },
                         ) {
+                            val weight =
+                                if (conversation.unread) FontWeight.Bold else FontWeight.Normal
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable(enabled && exit == null) { model.open(conversation) }
+                                    .semantics {
+                                        if (conversation.unread) stateDescription = "Unread"
+                                    }
+                                    .background(
+                                        if (checked) MaterialTheme.colorScheme.secondaryContainer
+                                        else Color.Transparent
+                                    )
+                                    .clickable(enabled && exit == null) {
+                                        if (selecting) toggle() else model.open(conversation)
+                                    }
                                     .padding(vertical = 15.dp)
                                     .padding(end = 18.dp)
                             ) {
-                                Box(
-                                    Modifier.width(20.dp).padding(top = 8.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (conversation.unread)
-                                        Box(
-                                            Modifier.size(7.dp)
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary,
-                                                    CircleShape,
-                                                )
-                                        )
-                                }
+                                SenderIcon(conversation, checked, enabled && exit == null, ::toggle)
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
@@ -230,9 +309,7 @@ fun Inbox(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             fontSize = 16.sp,
-                                            fontWeight =
-                                                if (!conversation.unread) FontWeight.Normal
-                                                else FontWeight.Bold,
+                                            fontWeight = weight,
                                         )
                                         if (conversation.messages.size > 1)
                                             Text(
@@ -259,10 +336,7 @@ fun Inbox(
                                         maxLines = if (conversation.messages.size > 1) 1 else 2,
                                         overflow = TextOverflow.Ellipsis,
                                         lineHeight = 21.sp,
-                                        color =
-                                            if (!conversation.unread)
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = weight,
                                     )
                                     if (conversation.messages.size > 1) {
                                         val preview by
@@ -307,10 +381,7 @@ private fun DarkSenderHeader(letter: Letter) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                letter.sender
-                    .trim()
-                    .let { it.substring(0, it.offsetByCodePoints(0, 1)) }
-                    .uppercase(),
+                letter.initial,
                 fontSize = 19.sp,
                 color = Color(0xff232630),
             )

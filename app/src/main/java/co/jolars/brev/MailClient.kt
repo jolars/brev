@@ -41,7 +41,7 @@ internal class MailClient(
     private val drains = mutableMapOf<String, Mutex>()
     private val queue = mutableListOf<Move>()
     val moving = mutableStateMapOf<String, Move>()
-    var undoable by mutableStateOf<MoveBatch?>(null, referentialEqualityPolicy())
+    var undoable by mutableStateOf<MoveGroup?>(null, referentialEqualityPolicy())
         private set
 
     private var timeout: Job? = null
@@ -135,7 +135,7 @@ internal class MailClient(
                 writing.withLock {
                     onDisk { remove(key) }
                     queue.removeAll { it.owner == key }
-                    if (undoable?.owner == key) clearUndo()
+                    if (undoable?.batches?.keys?.singleOrNull() == key) clearUndo()
                     moving.values.filter { it.owner == key }.forEach { moving.remove(it.key) }
                 }
                 if (account == null) {
@@ -199,16 +199,20 @@ internal class MailClient(
         undoable = null
     }
 
-    private fun commit(batch: MoveBatch) {
-        if (undoable !== batch) return
+    private fun commit(group: MoveGroup) {
+        if (undoable !== group) return
         clearUndo()
-        moveScope.launch { drain(batch.owner) }
+        group.batches.keys.forEach { owner -> moveScope.launch { drain(owner) } }
     }
 
-    fun undo(batch: MoveBatch) {
-        if (undoable !== batch) return
-        cancelling.addAll(batch.keys)
+    fun undo(group: MoveGroup) {
+        if (undoable !== group) return
+        cancelling.addAll(group.keys)
         clearUndo()
+        group.batches.values.forEach(::cancelBatch)
+    }
+
+    private fun cancelBatch(batch: MoveBatch) {
         moveScope.launch {
             try {
                 writing.withLock {
@@ -236,16 +240,19 @@ internal class MailClient(
     // The UI hides the row synchronously. Persist before starting IMAP, independently
     // of the account request lock so rapid swipes survive slow connections.
     fun move(letters: List<Letter>, action: SwipeAction) {
-        val batch =
-            MoveBatch(letters.map { Move(it.owner, it.folder, it.validity, it.uid, action) })
-        if (batch.keys.any { it in moving }) return
+        val group = MoveGroup(letters, action)
+        if (group.keys.any { it in moving }) return
         undoable?.let(::commit)
-        batch.moves.forEach { moving[it.key] = it }
-        undoable = batch
+        group.batches.values.forEach { batch -> batch.moves.forEach { moving[it.key] = it } }
+        undoable = group
         timeout = moveScope.launch {
             delay(5000)
-            commit(batch)
+            commit(group)
         }
+        group.batches.values.forEach { enqueue(group, it) }
+    }
+
+    private fun enqueue(group: MoveGroup, batch: MoveBatch) {
         moveScope.launch {
             try {
                 writing.withLock {
@@ -261,8 +268,8 @@ internal class MailClient(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (undoable === batch) clearUndo()
                 batch.keys.forEach(moving::remove)
+                if (undoable === group && group.keys.none { it in moving }) clearUndo()
                 results.emit(MoveResult(batch.moves.first(), "Could not save this move."))
                 return@launch
             }

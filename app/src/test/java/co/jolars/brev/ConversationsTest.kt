@@ -94,6 +94,29 @@ class ConversationsTest {
     }
 
     @Test
+    fun selectedThreadsKeepAccountsAndFolderCopiesSeparate() {
+        val first = letter(1, "original")
+        val sent = letter(3, "sent", "original").copy(folder = Folder.Sent)
+        val reply = letter(4, "reply", "sent")
+        val other = first.copy(owner = "work@example.org")
+        val selected = conversations(listOf(first, reply, other), listOf(sent))
+        val group = MoveGroup(selected.flatMap { it.members }, SwipeAction.Delete)
+        assertEquals(setOf(first.key, reply.key, other.key), group.keys)
+        assertEquals(setOf(first.key, reply.key), group.batches.getValue(first.owner).keys)
+        assertEquals(setOf(other.key), group.batches.getValue(other.owner).keys)
+        assertEquals(SwipeAction.Delete, group.action)
+    }
+
+    @Test
+    fun senderInitialSupportsNamesAddressesAndNonBmpCharacters() {
+        val message = letter(1, "id")
+        assertEquals("A", message.initial)
+        assertEquals("B", message.copy(name = "", address = "bob@example.org").initial)
+        assertEquals("🌿", message.copy(name = "🌿 Garden").initial)
+        assertEquals("U", message.copy(name = "", address = "").initial)
+    }
+
+    @Test
     fun batchCannotCrossAccounts() {
         val move = Move("home", Folder.Inbox, 1, 1, SwipeAction.Archive)
         assertThrows(IllegalArgumentException::class.java) {
