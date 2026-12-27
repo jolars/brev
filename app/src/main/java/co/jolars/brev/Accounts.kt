@@ -21,6 +21,7 @@ import org.json.JSONObject
 class AccountStore(context: Context, name: String = "accounts") {
     private val file = AtomicFile(File(context.noBackupFilesDir, name))
     private val settings = AtomicFile(File(context.noBackupFilesDir, "$name.fetch"))
+    private val trusted = AtomicFile(File(context.noBackupFilesDir, "$name.images"))
     private val inbox = AtomicFile(File(context.noBackupFilesDir, "$name.inbox"))
     internal val cache =
         MailCache(
@@ -51,6 +52,10 @@ class AccountStore(context: Context, name: String = "accounts") {
 
     fun save(accounts: List<Account>) =
         write(file, JSONArray(accounts.map { it.json() }).toString())
+
+    internal fun loadImageTrust() = ImageTrust.parse(JSONObject(read(trusted) ?: "{}"))
+
+    internal fun saveImageTrust(value: ImageTrust) = write(trusted, value.json().toString())
 
     internal fun loadFetch() = FetchSettings.parse(JSONObject(read(settings) ?: "{}"))
 

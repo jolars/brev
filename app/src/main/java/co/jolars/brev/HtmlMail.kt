@@ -132,14 +132,20 @@ internal suspend fun MessageBody.prepareReader(): ReaderBody {
     return ReaderBody(this, display)
 }
 
-internal class MessageDisplay {
+internal class MessageDisplay(val trusted: Boolean = false) {
     var plain by mutableStateOf(false)
-    var images by mutableStateOf(false)
+    var images by mutableStateOf(trusted)
     var failed by mutableStateOf(false)
 }
 
 @Composable
-internal fun MessageFormatMenu(content: ReaderBody?, state: MessageDisplay) {
+internal fun MessageFormatMenu(
+    content: ReaderBody?,
+    state: MessageDisplay,
+    sender: String?,
+    enabled: Boolean,
+    trust: (String, Boolean) -> Unit,
+) {
     if (content?.display == null || state.failed) return
     var expanded by remember(state) { mutableStateOf(false) }
     Box {
@@ -152,6 +158,28 @@ internal fun MessageFormatMenu(content: ReaderBody?, state: MessageDisplay) {
                     state.plain = !state.plain
                 },
             )
+            if (sender != null && !state.plain && (content.display.remoteImages || state.trusted)) {
+                DropdownMenuItem(
+                    enabled = enabled,
+                    text = {
+                        Column(Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                if (state.trusted) "Block images from this sender"
+                                else "Always show images from this sender"
+                            )
+                            Text(
+                                sender,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        trust(sender, !state.trusted)
+                    },
+                )
+            }
         }
     }
 }

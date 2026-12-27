@@ -41,7 +41,7 @@ internal fun suggestions(
     return (contacts + recent)
         .asSequence()
         .map { it.copy(address = it.address.trim()) }
-        .filter { validAddress(it.address) }
+        .filter { validRecipientAddress(it.address) }
         .filterNot { it.address.equals(owner, true) || it.address.equals(term, true) }
         .filter { it.name.contains(term, true) || it.address.contains(term, true) }
         .distinctBy { it.address.lowercase() }
@@ -50,7 +50,7 @@ internal fun suggestions(
         .toList()
 }
 
-private fun validAddress(address: String) =
+internal fun validRecipientAddress(address: String) =
     address.count { it == '@' } == 1 &&
         !address.startsWith('@') &&
         !address.endsWith('@') &&
@@ -99,7 +99,8 @@ private suspend fun Context.pickedAddress(uri: Uri): String? =
             return@withContext null
         try {
             contentResolver.query(uri, arrayOf(Email.ADDRESS), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0)?.trim()?.takeIf(::validAddress) else null
+                if (it.moveToFirst()) it.getString(0)?.trim()?.takeIf(::validRecipientAddress)
+                else null
             }
         } catch (_: RuntimeException) {
             null

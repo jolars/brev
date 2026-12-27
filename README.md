@@ -14,10 +14,15 @@ folder.
 
 Brev displays HTML when available. Open the three-dot menu in the top right of a
 message and choose **Plain text** or **Show HTML** to switch versions. Brev
-blocks remote images each time you open a message. **Show images** allows HTTPS
-images for that message until you close it. Loading images can tell the sender
-that you opened the message. Brev disables scripts and forms and opens web links
-in your browser.
+blocks remote images by default. **Show images** allows HTTPS images until you
+close the message.
+
+To load images automatically, choose **Always show images from this sender** in
+the three-dot menu. This applies only to that sender address in the receiving
+account on this device. Choose **Block images from this sender** to revoke
+access, or review and remove addresses in **Settings** under **Trusted
+senders**. Loading images can reveal when you open mail. Sender addresses can be
+spoofed. Brev disables scripts and forms and opens web links in your browser.
 
 Swipe left on a message to move it to Trash or right to archive it. You can
 archive messages from Inbox and Trash. To change either gesture or turn it off,
@@ -87,7 +92,7 @@ downloads the file when you choose an action. Opening and sharing use temporary
 files in the app's private cache.
 
 Choose **Show embedded images** to download images included in an HTML message.
-This keeps remote images blocked unless you separately choose **Show images**.
+This does not change your remote image preferences.
 
 Tap the paperclip while writing a new message or reply to select one or more
 files. Tap the cross beside a file to remove it. You can also share files to

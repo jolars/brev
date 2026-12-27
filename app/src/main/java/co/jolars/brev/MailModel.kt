@@ -63,6 +63,13 @@ internal constructor(
     val accounts
         get() = client.accounts
 
+    internal val imageTrust
+        get() = client.imageTrust
+
+    internal fun trustImages(owner: String, sender: String, allow: Boolean) = work {
+        client.trustImages(owner, sender, allow)
+    }
+
     val fetchSettings
         get() = client.settings
 

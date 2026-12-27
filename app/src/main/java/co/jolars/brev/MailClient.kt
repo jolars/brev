@@ -63,11 +63,34 @@ internal class MailClient(
     var settings by mutableStateOf(FetchSettings())
         private set
 
+    var imageTrust by mutableStateOf(ImageTrust())
+        private set
+
+    private suspend fun saveImageTrust(value: ImageTrust) {
+        withContext(Dispatchers.IO) { store.saveImageTrust(value) }
+        imageTrust = value
+    }
+
+    suspend fun trustImages(owner: String, sender: String, allow: Boolean) = storage.withLock {
+        if (accounts.none { it.key == owner }) throw MailFailure("Account changed.")
+        try {
+            saveImageTrust(imageTrust.change(owner, sender, allow))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            throw MailFailure("Could not save the image preference.")
+        }
+    }
+
     suspend fun load() = storage.withLock {
         if (loaded) return@withLock
         val saved = withContext(Dispatchers.IO) { store.load() to store.loadFetch() }
         accounts = saved.first
         settings = saved.second
+        imageTrust =
+            withContext(Dispatchers.IO) {
+                runCatching { store.loadImageTrust() }.getOrDefault(ImageTrust())
+            }
         onDisk {
             val legacy = runCatching { store.loadInbox() }.getOrNull()
             for (account in accounts) {
@@ -103,6 +126,12 @@ internal class MailClient(
         lock(key).withLock {
             storage.withLock {
                 val remaining = accounts.filterNot { it.key == key }
+                if (
+                    account == null || accounts.find { it.key == key }?.provider != account.provider
+                ) {
+                    if (imageTrust.senders(key).isNotEmpty())
+                        saveImageTrust(imageTrust.without(key))
+                }
                 writing.withLock {
                     onDisk { remove(key) }
                     queue.removeAll { it.owner == key }

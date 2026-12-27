@@ -82,6 +82,38 @@ class BrevTest {
     }
 
     @Test
+    fun senderImagePermissionCanBeGrantedAndRevoked() {
+        val message = runBlocking {
+            MessageBody("Fallback", """<img src="https://example.org/pixel">""").prepareReader()
+        }
+        val sender = "news@example.org"
+        val trusted = mutableStateOf(false)
+        ui.setContent {
+            Column {
+                val state =
+                    androidx.compose.runtime.remember(trusted.value) {
+                        MessageDisplay(trusted.value)
+                    }
+                MessageFormatMenu(message, state, sender, true) { _, allow ->
+                    trusted.value = allow
+                }
+                MessageImageBanner(message, state)
+                MessageContent(message, state) { _, allow, _ ->
+                    Text(if (allow) "Allowed" else "Blocked")
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("Message options").performClick()
+        ui.onNodeWithText("Always show images from this sender").performClick()
+        ui.onNodeWithText("Allowed").assertIsDisplayed()
+        ui.onNodeWithText("Show images").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Message options").performClick()
+        ui.onNodeWithText("Block images from this sender").performClick()
+        ui.onNodeWithText("Blocked").assertIsDisplayed()
+        ui.onNodeWithText("Show images").assertIsDisplayed()
+    }
+
+    @Test
     fun imageConsentIsLimitedToOneOpenMessage() {
         val key = mutableStateOf("first")
         val message = runBlocking {
@@ -91,7 +123,7 @@ class BrevTest {
         ui.setContent {
             Column {
                 val state = androidx.compose.runtime.remember(key.value) { MessageDisplay() }
-                MessageFormatMenu(message, state)
+                MessageFormatMenu(message, state, null, true) { _, _ -> }
                 MessageImageBanner(message, state)
                 MessageContent(message, state) { _, allow, _ ->
                     Text(if (allow) "Allowed" else "Blocked")

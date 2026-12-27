@@ -186,6 +186,21 @@ class MailTest {
     }
 
     @Test
+    fun imageTrustIsAccountSpecificAndNeverUsesReplyToOrSentRecipients() {
+        val source = letter.copy(address = "News@example.org", reply = "reply@example.org")
+        val trust = ImageTrust().change(source.owner, source.address, true)
+        val restored = ImageTrust.parse(JSONObject(trust.json().toString()))
+        assertTrue(restored.allows(source.copy(address = "news@example.org")))
+        assertFalse(restored.allows(source.copy(owner = "other")))
+        assertFalse(restored.allows(source.copy(folder = Folder.Sent)))
+        assertFalse(restored.allows(source.copy(address = "news+other@example.org")))
+        assertFalse(restored.allows(source.copy(address = source.reply)))
+        assertNull(source.copy(address = "").imageSender)
+        assertFalse(restored.change(source.owner, source.address, false).allows(source))
+        assertFalse(restored.without(source.owner).allows(source))
+    }
+
+    @Test
     fun replyAllKeepsCopiesAndExcludesOwnAddresses() {
         val headers =
             MessageRecipients(

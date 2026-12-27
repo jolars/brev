@@ -107,6 +107,47 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
 }
 
 @Composable
+private fun TrustedSenders(model: MailModel, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Trusted senders") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Brev loads remote images automatically for these addresses. Images can reveal when you open mail, and sender addresses can be spoofed."
+                )
+                if (model.accounts.all { model.imageTrust.senders(it.key).isEmpty() }) {
+                    Text(
+                        "No trusted senders. Use the three-dot menu in an HTML message to add one.",
+                        Modifier.padding(top = 16.dp),
+                    )
+                }
+                model.accounts.forEach { account ->
+                    val senders = model.imageTrust.senders(account.key)
+                    if (senders.isNotEmpty()) {
+                        Text(
+                            account.address,
+                            Modifier.padding(top = 20.dp, bottom = 8.dp),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        HorizontalDivider()
+                        senders.sorted().forEach { sender ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(sender, Modifier.weight(1f))
+                                Tool(Icons.Default.Close, "Remove $sender", !model.busy) {
+                                    model.trustImages(account.key, sender, false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Done") } },
+    )
+}
+
+@Composable
 private fun StorageDialog(model: MailModel, close: () -> Unit) {
     var settings by remember { mutableStateOf(model.fetchSettings) }
     AlertDialog(
@@ -245,6 +286,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
     var accounts by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var gestures by rememberSaveable { mutableStateOf(false) }
+    var trustedSenders by rememberSaveable { mutableStateOf(false) }
     var storage by remember { mutableStateOf(false) }
     var fetching by remember { mutableStateOf(false) }
     val search = model.query.isNotBlank()
@@ -263,6 +305,7 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
     fun refresh() = model.refreshCurrentFolder { listState.requestScrollToItem(0) }
     if (accounts) Accounts(model) { accounts = false }
     if (gestures) SwipeDialog(model) { gestures = false }
+    if (trustedSenders) TrustedSenders(model) { trustedSenders = false }
     if (storage) StorageDialog(model) { storage = false }
     if (fetching) FetchDialog(model) { fetching = false }
     BackHandler(model.query.isNotEmpty()) { clearSearch() }
@@ -321,6 +364,13 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
                             onClick = {
                                 settings = false
                                 accounts = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Trusted senders") },
+                            onClick = {
+                                settings = false
+                                trustedSenders = true
                             },
                         )
                         DropdownMenuItem(
@@ -500,7 +550,8 @@ fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
 
 @Composable
 fun Reader(model: MailModel, letter: Letter) {
-    val display = remember(letter.key) { MessageDisplay() }
+    val trusted = model.imageTrust.allows(letter)
+    val display = remember(letter.key, trusted) { MessageDisplay(trusted) }
     val back = {
         model.opened = null
         model.body = null
@@ -526,7 +577,9 @@ fun Reader(model: MailModel, letter: Letter) {
                 model.move(letter, SwipeAction.Delete)
             }
         }
-        MessageFormatMenu(model.body, display)
+        MessageFormatMenu(model.body, display, letter.imageSender, !model.busy) { sender, allow ->
+            model.trustImages(letter.owner, sender, allow)
+        }
     }
     HorizontalDivider()
     val actionInset = if (model.undoable == null) 16.dp else 84.dp
