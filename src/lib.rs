@@ -31,17 +31,37 @@ struct Account {
     secret: String,
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Deserialize, Clone, PartialEq, Eq)]
+#[serde(try_from = "String")]
 enum Folder {
     Inbox,
     Archive,
     Sent,
     Trash,
+    Custom(String),
+}
+
+impl TryFrom<String> for Folder {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self> {
+        match value.as_str() {
+            "Inbox" => Ok(Self::Inbox),
+            "Archive" => Ok(Self::Archive),
+            "Sent" => Ok(Self::Sent),
+            "Trash" => Ok(Self::Trash),
+            _ => value
+                .strip_prefix("imap:")
+                .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
+                .map(|name| Self::Custom(name.to_owned()))
+                .ok_or("Invalid folder."),
+        }
+    }
 }
 
 impl Provider {
-    fn folder(self, folder: Folder) -> &'static str {
+    fn folder(self, folder: &Folder) -> &str {
         match (self, folder) {
+            (_, Folder::Custom(name)) => name,
             (_, Folder::Inbox) => "INBOX",
             (Self::Gmail, Folder::Archive) => "[Gmail]/All Mail",
             (Self::Gmail, Folder::Sent) => "[Gmail]/Sent Mail",
@@ -65,6 +85,7 @@ struct MessageId {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Action {
+    Folders,
     Inventory {
         folder: Folder,
     },
@@ -170,14 +191,23 @@ mod tests {
     use super::*;
     #[test]
     fn folder_roles_follow_each_provider() {
-        assert_eq!(Provider::Ku.folder(Folder::Sent), "Sent Items");
-        assert_eq!(Provider::Gmail.folder(Folder::Archive), "[Gmail]/All Mail");
-        assert_eq!(Provider::Fastmail.folder(Folder::Sent), "Sent");
-        assert_eq!(Provider::Gmail.folder(Folder::Trash), "[Gmail]/Trash");
-        assert_eq!(Provider::Ku.folder(Folder::Trash), "Deleted Items");
-        assert_eq!(Provider::Outlook.folder(Folder::Trash), "Deleted Items");
-        assert_eq!(Provider::Posteo.folder(Folder::Trash), "Trash");
-        assert_eq!(Provider::Fastmail.folder(Folder::Trash), "Trash");
+        assert_eq!(Provider::Ku.folder(&Folder::Sent), "Sent Items");
+        assert_eq!(Provider::Gmail.folder(&Folder::Archive), "[Gmail]/All Mail");
+        assert_eq!(Provider::Fastmail.folder(&Folder::Sent), "Sent");
+        assert_eq!(Provider::Gmail.folder(&Folder::Trash), "[Gmail]/Trash");
+        assert_eq!(Provider::Ku.folder(&Folder::Trash), "Deleted Items");
+        assert_eq!(Provider::Outlook.folder(&Folder::Trash), "Deleted Items");
+        assert_eq!(Provider::Posteo.folder(&Folder::Trash), "Trash");
+        assert_eq!(Provider::Fastmail.folder(&Folder::Trash), "Trash");
+    }
+
+    #[test]
+    fn custom_mailboxes_preserve_wire_names() {
+        let folder = Folder::try_from("imap:Work/Notes &- Tasks".to_owned()).unwrap();
+        assert_eq!(Provider::Gmail.folder(&folder), "Work/Notes &- Tasks");
+        for invalid in ["imap:", "imap:Bad\r\nName", "Invalid"] {
+            assert!(Folder::try_from(invalid.to_owned()).is_err());
+        }
     }
 
     #[test]

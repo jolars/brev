@@ -252,6 +252,10 @@ internal constructor(
             onLoaded()
         }
 
+    internal suspend fun cachedFolders(key: String) = client.cachedFolders(key)
+
+    internal suspend fun refreshFolders(key: String) = client.refreshFolders(key)
+
     fun refresh(owner: String? = selected, target: Folder = folder, loadMore: Boolean = false) =
         work {
             if (selected != owner || folder != target) {

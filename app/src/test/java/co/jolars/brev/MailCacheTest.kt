@@ -40,6 +40,27 @@ class MailCacheTest {
             )
 
     @Test
+    fun customFoldersKeepServerNamesAndSeparateLocalPages() {
+        val store = cache()
+        val path = "Projects/Trips &- &AMU-land"
+        store.saveFolders("a", JSONArray(listOf(path, path)))
+        val folder = cache().folders("a").single()
+        assertEquals("Projects/Trips & Åland", folder.label)
+        assertTrue(cache().folders("b").isEmpty())
+        store.put("a", folder, page(1..1).put("before", 51))
+        val saved = cache().local("a", folder)!!
+        assertEquals(51, saved.before)
+        assertEquals(
+            "imap:$path",
+            saved.letters.single().request("open").getJSONObject("id").getString("folder"),
+        )
+        assertNull(cache().local("b", folder))
+        assertNull(cache().local("a", Folder.Inbox))
+        assertFalse(temp.root.walk().any { it.name.contains("Projects") })
+        assertThrows(IllegalArgumentException::class.java) { Folder.valueOf("../Inbox") }
+    }
+
+    @Test
     fun queuedMovesSurviveRestartAndKeepOriginalUntilConfirmed() {
         val cache = cache()
         cache.put("a", Folder.Inbox, page(1..2))

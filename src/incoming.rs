@@ -105,8 +105,31 @@ fn is_trash(attributes: &[NameAttribute<'_>]) -> bool {
         && attributes.iter().any(|attr| matches!(attr, NameAttribute::Custom(role) if role.eq_ignore_ascii_case(r"\Trash")))
 }
 
-fn folder_name(session: &mut Mailbox, provider: Provider, folder: Folder) -> String {
-    if folder == Folder::Trash
+fn folders(session: &mut Mailbox, provider: Provider) -> Result<Value> {
+    let names = session
+        .list(None, Some("*"))
+        .map_err(|_| "Could not list folders.")?;
+    let standard = [Folder::Inbox, Folder::Archive, Folder::Sent, Folder::Trash];
+    let custom = names
+        .iter()
+        .filter(|item| {
+            let name = item.name();
+            !item.attributes().contains(&NameAttribute::NoSelect)
+                && !is_trash(item.attributes())
+                && !name.eq_ignore_ascii_case("INBOX")
+                && !standard
+                    .iter()
+                    .any(|folder| provider.folder(folder) == name)
+                && !name.is_empty()
+                && !name.chars().any(char::is_control)
+        })
+        .map(|item| item.name())
+        .collect::<Vec<_>>();
+    Ok(json!({"folders":custom}))
+}
+
+fn folder_name(session: &mut Mailbox, provider: Provider, folder: &Folder) -> String {
+    if *folder == Folder::Trash
         && let Ok(names) = session.list(None, Some("*"))
         && let Some(trash) = names.iter().find(|name| is_trash(name.attributes()))
     {
@@ -116,7 +139,7 @@ fn folder_name(session: &mut Mailbox, provider: Provider, folder: Folder) -> Str
 }
 
 fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) -> Result<Value> {
-    let name = folder_name(session, provider, folder);
+    let name = folder_name(session, provider, &folder);
     let selected = session
         .examine(name)
         .map_err(|_| "Cannot open this folder.")?;
@@ -168,7 +191,7 @@ fn select(
     id: &MessageId,
     write: bool,
 ) -> Result<String> {
-    let name = folder_name(session, provider, id.folder);
+    let name = folder_name(session, provider, &id.folder);
     let selected = if write {
         session.select(name)
     } else {
@@ -181,10 +204,10 @@ fn select(
     Ok(id.uid.to_string())
 }
 
-fn can_move(source: Folder, destination: Folder) -> bool {
+fn can_move(source: &Folder, destination: &Folder) -> bool {
     match destination {
         Folder::Archive => matches!(source, Folder::Inbox | Folder::Trash),
-        Folder::Trash => source != Folder::Trash,
+        Folder::Trash => *source != Folder::Trash,
         _ => false,
     }
 }
@@ -195,10 +218,10 @@ fn move_message(
     id: &MessageId,
     destination: Folder,
 ) -> Result<Value> {
-    if !can_move(id.folder, destination) {
+    if !can_move(&id.folder, &destination) {
         return Err("Cannot move this message to that folder.");
     }
-    let name = folder_name(session, provider, destination);
+    let name = folder_name(session, provider, &destination);
     let uid = select(session, provider, id, true)?;
     session.uid_mv(uid, name).map_err(|error| {
         imap_error(
@@ -230,7 +253,7 @@ pub(super) fn message_body(bytes: &[u8]) -> Result<Value> {
 }
 
 fn inventory(session: &mut Mailbox, provider: Provider, folder: Folder) -> Result<Value> {
-    let name = folder_name(session, provider, folder);
+    let name = folder_name(session, provider, &folder);
     let selected = session.examine(name).map_err(|_| REFRESH)?;
     let validity = selected.uid_validity.ok_or(REFRESH)?;
     // A negative UID denotes a read message. Reject incomplete scans before pruning.
@@ -285,7 +308,7 @@ fn download(
         session,
         provider,
         &MessageId {
-            folder,
+            folder: folder.clone(),
             validity,
             uid: uids[0],
         },
@@ -306,6 +329,7 @@ fn download(
 pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
     let mut session = connect(account)?;
     let result = match action {
+        Action::Folders => folders(&mut session, account.provider),
         Action::Inventory { folder } => inventory(&mut session, account.provider, folder),
         Action::Headers {
             folder,
@@ -369,7 +393,7 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
 pub(super) fn save_sent(account: &Account, mime: &[u8]) -> Result<()> {
     let mut session = connect(account)?;
     session
-        .append_with_flags(account.provider.folder(Folder::Sent), mime, &[Flag::Seen])
+        .append_with_flags(account.provider.folder(&Folder::Sent), mime, &[Flag::Seen])
         .map_err(|_| "Sent copy failed.")?;
     let _ = session.logout();
     Ok(())
@@ -412,8 +436,8 @@ mod tests {
             (Sent, false, true),
             (Trash, true, false),
         ] {
-            assert_eq!(can_move(source, Archive), archive);
-            assert_eq!(can_move(source, Trash), trash);
+            assert_eq!(can_move(&source, &Archive), archive);
+            assert_eq!(can_move(&source, &Trash), trash);
         }
     }
 
@@ -467,7 +491,7 @@ mod live {
         let mut session = connect(&account)?;
         let folder = Folder::Sent;
         let selected = session
-            .examine(account.provider.folder(folder))
+            .examine(account.provider.folder(&folder))
             .map_err(|_| REFRESH)?;
         let hits = session
             .uid_search(format!("SUBJECT \"{subject}\""))

@@ -301,6 +301,17 @@ internal class MailClient(
             result
         }
 
+    suspend fun cachedFolders(key: String) = onDisk { folders(key) }
+
+    suspend fun refreshFolders(key: String) =
+        lock(key).withLock {
+            val data = request(accounts.first { it.key == key }, JSONObject().put("op", "folders"))
+            onDisk {
+                saveFolders(key, data.getJSONArray("folders"))
+                folders(key)
+            }
+        }
+
     suspend fun cached(key: String, folder: Folder, offset: Int = 0, search: String = "") = onDisk {
         try {
             local(key, folder, offset, search)

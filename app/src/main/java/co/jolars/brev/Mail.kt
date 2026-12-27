@@ -1,5 +1,6 @@
 package co.jolars.brev
 
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,11 +12,42 @@ enum class Provider(val label: String, val hint: String, val initials: String) {
     Outlook("Outlook.com", "Sign in with Microsoft", "O"),
 }
 
-enum class Folder {
-    Inbox,
-    Archive,
-    Sent,
-    Trash,
+@ConsistentCopyVisibility
+data class Folder private constructor(val name: String) {
+    override fun toString() = name
+
+    val custom
+        get() = name.startsWith("imap:")
+
+    val label by lazy {
+        if (!custom) name
+        else
+            Regex("&([A-Za-z0-9+,]*)-").replace(name.removePrefix("imap:")) { match ->
+                val encoded = match.groupValues[1]
+                if (encoded.isEmpty()) "&"
+                else
+                    runCatching {
+                            val bytes = Base64.getDecoder().decode(encoded.replace(',', '/'))
+                            require(bytes.size % 2 == 0)
+                            String(bytes, Charsets.UTF_16BE)
+                        }
+                        .getOrDefault(match.value)
+            }
+    }
+
+    companion object {
+        val Inbox = Folder("Inbox")
+        val Archive = Folder("Archive")
+        val Sent = Folder("Sent")
+        val Trash = Folder("Trash")
+        val entries = listOf(Inbox, Archive, Sent, Trash)
+
+        fun valueOf(name: String): Folder =
+            entries.firstOrNull { it.name == name }
+                ?: Folder(name).also {
+                    require(it.custom && name.length > 5 && name.none(Char::isISOControl))
+                }
+    }
 }
 
 enum class SwipeAction {

@@ -26,6 +26,47 @@ class BrevTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @Test
+    fun drawerOpensTheCustomFolderInTheChosenAccount() {
+        val store = AccountStore(app, "drawer-test")
+        val accounts =
+            listOf("one@example.org", "two@example.org").map {
+                Account(Provider.Fastmail, it, it, "fake")
+            }
+        accounts.forEach { store.cache.remove(it.key) }
+        store.save(accounts)
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { account, _, request ->
+                if (request.getString("op") == "folders")
+                    JSONObject("""{"folders":["Projects/Brev"]}""")
+                else {
+                    val label = account.key + " " + request.getString("folder")
+                    JSONObject(
+                        """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"$label","seen":true}]}"""
+                    )
+                }
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        fun waitFor(label: String) {
+            ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        }
+        waitFor("two@example.org Inbox")
+        ui.onNodeWithContentDescription("Mailboxes").performClick()
+        ui.onNodeWithText("two@example.org").performClick()
+        waitFor("Projects/Brev")
+        ui.onNodeWithText("Projects/Brev").performScrollTo().performClick()
+        waitFor("two@example.org imap:Projects/Brev")
+        ui.onNodeWithText("one@example.org imap:Projects/Brev").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Mailboxes").performClick()
+        ui.onNodeWithText("All accounts").performClick()
+        waitFor("one@example.org Inbox")
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Accounts").performClick()
+        ui.onNodeWithText("Add account").assertExists()
+        store.save(emptyList())
+    }
+
+    @Test
     fun incomingSharesAcceptSingleOrMultipleFiles() {
         val first = Uri.parse("content://example.org/a")
         val second = Uri.parse("content://example.org/b")

@@ -86,15 +86,25 @@ internal class MailCache(
     private val read: (File) -> String?,
     private val save: (File, String) -> Unit,
 ) {
-    private fun account(key: String) =
-        File(
-            root,
-            MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") {
-                "%02x".format(it)
-            },
-        )
+    private fun hash(key: String) =
+        MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") {
+            "%02x".format(it)
+        }
 
-    private fun folder(key: String, folder: Folder) = File(account(key), folder.name)
+    private fun account(key: String) = File(root, hash(key))
+
+    private fun folder(key: String, folder: Folder) =
+        File(account(key), if (folder.custom) hash(folder.name) else folder.name)
+
+    fun folders(key: String): List<Folder> {
+        val names = JSONArray(read(File(account(key), "folders")) ?: "[]")
+        return List(names.length()) { Folder.valueOf("imap:" + names.getString(it)) }
+            .distinct()
+            .sortedBy { it.label.lowercase() }
+    }
+
+    fun saveFolders(key: String, names: JSONArray) =
+        save(File(account(key), "folders"), names.toString())
 
     private fun current(key: String, folder: Folder) =
         folder(key, folder).listFiles()?.singleOrNull { it.isDirectory }
@@ -154,13 +164,18 @@ internal class MailCache(
                 items.firstOrNull()?.getLong("validity") ?: current(key, folder)?.name?.toLong()
             if (validity != null) reconcile(key, folder, validity, items.map { it.getLong("uid") })
         }
-        if (items.isEmpty()) return
+        if (items.isEmpty()) {
+            if (folder.custom && newest) current(key, folder)?.let { File(it, "before").delete() }
+            return
+        }
         val dir = directory(key, folder, items.first().getLong("validity"))
         items
             .groupBy { block(dir, it.getLong("uid")) }
             .forEach { (file, added) ->
                 write(file, (added + rows(file)).distinctBy { it.getLong("uid") })
             }
+        // Custom folders page on demand and have no background inventory.
+        if (folder.custom) save(File(dir, "before"), data.getInt("before").toString())
     }
 
     fun local(key: String, folder: Folder, offset: Int = 0, search: String = ""): Page? {
@@ -177,7 +192,8 @@ internal class MailCache(
             if (search.isBlank() && letters.size >= 40 && index + 1 < files.size)
                 return Page(letters, -(index + 1))
         }
-        return Page(letters, 0)
+        val before = if (folder.custom) read(File(dir, "before"))?.toIntOrNull() else null
+        return Page(letters, before ?: 0)
     }
 
     fun reconcile(key: String, folder: Folder, validity: Long, ids: List<Long>): List<Long> {
@@ -241,8 +257,8 @@ internal class MailCache(
 
     fun prune(key: String, retention: Retention) {
         if (retention == Retention.All) return
-        for (folder in Folder.entries) {
-            val dir = current(key, folder) ?: continue
+        for (folder in account(key).listFiles().orEmpty().filter { it.isDirectory }) {
+            val dir = folder.listFiles()?.singleOrNull { it.isDirectory } ?: continue
             File(dir, "text")
                 .walk()
                 .filter { it.isFile }

@@ -4,6 +4,10 @@ Brev is a small email app for Android 9 and later. Read mail across accounts or
 switch to a single mailbox. Open a message to mark it read, reply, mark it
 unread, or archive it. Compose a message from any connected address.
 
+Open **Mailboxes** from the top left and expand an account to see its folders.
+Choose **All accounts** to return to the combined view. Brev loads additional
+IMAP folders when you open them and saves the pages you browse for offline use.
+
 Brev shows saved mail as soon as you open a folder. Pull down to refresh. Search
 covers the sender, subject, and account of messages saved for the current
 folder.
@@ -97,9 +101,10 @@ calendar app.
 
 ## Add an account
 
-Choose a provider on first launch. To add another, open **Mailboxes** and select
-**Add account**. Enter each account on the phone. Brev encrypts sign-in details
-with a key in Android Keystore and connects directly to the provider.
+Choose a provider on first launch. To add another, open **Settings**, select
+**Accounts**, and tap **Add account**. Enter each account on the phone. Brev
+encrypts sign-in details with a key in Android Keystore and connects directly to
+the provider.
 
   | Provider                 | Sign-in                                                                                                   |
   | ------------------------ | --------------------------------------------------------------------------------------------------------- |

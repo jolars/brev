@@ -55,25 +55,11 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
     var removing by remember { mutableStateOf<Account?>(null) }
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-            Heading("Mailboxes")
-            TextButton(
-                onClick = {
-                    close()
-                    model.refresh(null)
-                }
-            ) {
-                if (model.selected == null) Icon(Icons.Default.Check, "Selected")
-                Text("All accounts")
-            }
+            Heading("Accounts")
             model.accounts.forEach { account ->
                 HorizontalDivider()
                 Row(
-                    Modifier.fillMaxWidth()
-                        .clickable {
-                            close()
-                            model.refresh(account.key)
-                        }
-                        .padding(vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Badge(account.provider)
@@ -81,7 +67,6 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                         Text(account.provider.label, fontWeight = FontWeight.Medium)
                         Text(account.address, fontSize = 14.sp)
                     }
-                    if (model.selected == account.key) Icon(Icons.Default.Check, "Selected")
                     Tool(Icons.Default.Close, "Remove ${account.address}") { removing = account }
                 }
             }
@@ -256,7 +241,7 @@ private fun <T> IntervalMenu(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Inbox(model: MailModel, listState: LazyListState) {
+fun Inbox(model: MailModel, listState: LazyListState, openDrawer: () -> Unit) {
     var accounts by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var gestures by rememberSaveable { mutableStateOf(false) }
@@ -289,7 +274,7 @@ fun Inbox(model: MailModel, listState: LazyListState) {
             ) {
                 Tool(Icons.Default.Menu, "Mailboxes", enabled) {
                     focus.clearFocus()
-                    accounts = true
+                    openDrawer()
                 }
                 val colors = MaterialTheme.colorScheme
                 BasicTextField(
@@ -332,6 +317,13 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                     }
                     DropdownMenu(settings, { settings = false }) {
                         DropdownMenuItem(
+                            text = { Text("Accounts") },
+                            onClick = {
+                                settings = false
+                                accounts = true
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Local mail") },
                             onClick = {
                                 settings = false
@@ -356,14 +348,25 @@ fun Inbox(model: MailModel, listState: LazyListState) {
                 }
             }
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                Modifier.horizontalScroll(key(model.folder.custom) { rememberScrollState() })
+                    .padding(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Folder.entries.forEach { folder ->
+                val shortcuts =
+                    if (model.folder.custom) listOf(model.folder) + Folder.entries
+                    else Folder.entries
+                shortcuts.forEach { folder ->
                     FilterChip(
                         selected = model.folder == folder,
                         enabled = enabled,
-                        label = { Text(folder.name) },
+                        label = {
+                            Text(
+                                folder.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        },
                         onClick = {
                             focus.clearFocus()
                             model.refresh(target = folder)
