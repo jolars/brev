@@ -9,6 +9,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -235,19 +240,34 @@ internal fun Brev(model: MailModel) {
                     },
                     horizontalAlignment = Alignment.End,
                 ) {
-                    val window = model.sendWindow
-                    if (window != null) SendCountdown(window)
-                    else if (
+                    if (
                         model.accountsLoaded &&
                             !model.adding &&
                             model.accounts.isNotEmpty() &&
                             (mailbox || message != null || draft != null)
                     )
                         MailActions(model, draft, message)
+                    SlidingNotice(model.sendWindow) { SendCountdown(it) }
                     MailSnackbar(model)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun <T : Any> SlidingNotice(value: T?, content: @Composable (T) -> Unit) {
+    // The column is anchored at the bottom. Revealing the popup from its top
+    // moves the popup and the actions above it by exactly the same distance.
+    AnimatedVisibility(
+        visible = value != null,
+        enter = expandVertically(tween(280), expandFrom = Alignment.Top),
+        exit = shrinkVertically(tween(220), shrinkTowards = Alignment.Top),
+    ) {
+        var last by remember { mutableStateOf(value) }
+        if (value != null) SideEffect { last = value }
+        val shown = value ?: last ?: return@AnimatedVisibility
+        Box(Modifier.animateContentSize(tween(220))) { content(shown) }
     }
 }
 
@@ -273,7 +293,7 @@ private fun MailSnackbar(model: MailModel) {
     val move = model.undoable
     val notice = model.notice
     // Keep the five-second move window visible even if a background request fails.
-    val popup =
+    val current =
         if (move != null)
             remember(move) {
                 MailNotice(
@@ -282,39 +302,47 @@ private fun MailSnackbar(model: MailModel) {
                     model.undo(move)
                 }
             }
-        else notice ?: return
-    if (move == null) {
-        LaunchedEffect(popup) {
+        else notice
+    if (move == null && current != null) {
+        LaunchedEffect(current) {
             delay(5000)
-            if (model.notice === popup) model.notice = null
+            if (model.notice === current) model.notice = null
         }
     }
-    key(popup) {
-        Snackbar(
-            modifier = Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            action =
-                popup.undo?.let { undo ->
-                    {
-                        TextButton(
-                            onClick = {
-                                if (model.notice === popup) model.notice = null
-                                undo()
-                            },
-                            colors =
-                                ButtonDefaults.textButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface
-                                ),
-                        ) {
-                            Text("Undo")
+    SlidingNotice(current) { popup ->
+        key(popup) {
+            Snackbar(
+                modifier = Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                action =
+                    popup.undo?.let { undo ->
+                        {
+                            TextButton(
+                                onClick = {
+                                    if (move != null || model.notice === popup) {
+                                        if (model.notice === popup) model.notice = null
+                                        undo()
+                                    }
+                                },
+                                colors =
+                                    ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                                    ),
+                            ) {
+                                Text("Undo")
+                            }
                         }
-                    }
-                },
-            dismissAction =
-                if (popup.undo == null) {
-                    { Tool(Icons.Default.Close, "Dismiss") { model.notice = null } }
-                } else null,
-        ) {
-            Text(popup.text)
+                    },
+                dismissAction =
+                    if (popup.undo == null) {
+                        {
+                            Tool(Icons.Default.Close, "Dismiss") {
+                                if (model.notice === popup) model.notice = null
+                            }
+                        }
+                    } else null,
+            ) {
+                Text(popup.text)
+            }
         }
     }
 }

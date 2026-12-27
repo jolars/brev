@@ -616,6 +616,29 @@ class BrevTest {
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         val compose = ui.onNodeWithContentDescription("Compose")
         val edge = compose.fetchSemanticsNode().boundsInRoot.right
+        fun buttonBottom() = compose.fetchSemanticsNode().boundsInRoot.bottom
+        val resting = buttonBottom()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.runOnIdle { model.showNotice("First notice") }
+            ui.mainClock.advanceTimeBy(120)
+            val rising = buttonBottom()
+            ui.mainClock.advanceTimeBy(300)
+            val raised = buttonBottom()
+            assertTrue(raised < rising && rising < resting)
+            ui.runOnIdle { model.showNotice("Next notice") }
+            ui.mainClock.advanceTimeBy(64)
+            assertEquals(raised, buttonBottom(), 1f)
+            ui.onNodeWithContentDescription("Dismiss").performClick()
+            ui.mainClock.advanceTimeBy(112)
+            val falling = buttonBottom()
+            assertTrue(raised < falling && falling < resting)
+            ui.mainClock.advanceTimeBy(300)
+            assertEquals(resting, buttonBottom(), 1f)
+            ui.onNodeWithText("Next notice").assertDoesNotExist()
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
         compose.performClick()
         val send = ui.onNodeWithText("Send")
         assertEquals(edge, send.fetchSemanticsNode().boundsInRoot.right, 1f)

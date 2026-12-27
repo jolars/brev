@@ -582,7 +582,7 @@ internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (model.busy) "Sending…" else "Send")
+                        Text(if (model.busy && model.sendWindow == null) "Sending…" else "Send")
                     }
                 }
                 letter == null -> {
