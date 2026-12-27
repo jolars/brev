@@ -19,10 +19,10 @@ Tap a sender to expand or collapse a message. The list shows a preview when the
 latest message body is saved on your phone. To list messages individually, turn
 off **Conversation view** in **Settings**.
 
-Tap a sender's circle to select a message or conversation. Tap more rows to add
-or remove them from the selection, then choose **Archive** or **Delete** in the
-top bar. Press Back to clear the selection. One **Undo** restores the whole
-selection, even across accounts.
+Long-press a row or tap a sender's circle to select a message or conversation.
+Tap more rows to add or remove them from the selection, then choose **Archive**
+or **Delete** in the top bar. Press Back to clear the selection. One **Undo**
+restores the whole selection, even across accounts.
 
 Swiping a conversation or using the reader's top toolbar moves all its messages
 in the current folder. One **Undo** restores them together. To move or reply to

@@ -294,7 +294,11 @@ fun Inbox(
                                         if (checked) MaterialTheme.colorScheme.secondaryContainer
                                         else Color.Transparent
                                     )
-                                    .clickable(enabled && exit == null) {
+                                    .combinedClickable(
+                                        enabled = enabled && exit == null,
+                                        onLongClickLabel = if (checked) "Deselect" else "Select",
+                                        onLongClick = ::toggle,
+                                    ) {
                                         if (selecting) toggle() else model.open(conversation)
                                     }
                                     .padding(vertical = 15.dp)

@@ -389,6 +389,11 @@ class BrevTest {
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         val ada = ui.onNodeWithContentDescription("Select From Ada")
         val bo = ui.onNodeWithText("From Bo")
+        bo.performTouchInput { longClick() }
+        ui.onNodeWithText("1 selected").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Deselect From Bo").assertIsDisplayed()
+        bo.performClick()
+        ui.onNodeWithContentDescription("Search mail").assertIsDisplayed()
         ada.performClick()
         ui.onNodeWithText("1 selected").assertIsDisplayed()
         ui.onNodeWithContentDescription("Compose").assertDoesNotExist()
