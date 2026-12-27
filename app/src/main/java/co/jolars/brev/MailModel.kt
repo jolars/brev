@@ -9,7 +9,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
-import net.openid.appauth.AuthState
+import kotlinx.coroutines.flow.first
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
 import org.json.JSONObject
@@ -17,14 +17,19 @@ import org.json.JSONObject
 class MailModel
 internal constructor(
     application: Application,
-    private val store: AccountStore,
+    private val client: MailClient,
     private val preferences: SharedPreferences =
         application.getSharedPreferences("swipes", Context.MODE_PRIVATE),
-    private val execute: (Account, String, JSONObject) -> JSONObject,
 ) : AndroidViewModel(application) {
-    constructor(
-        application: Application
-    ) : this(application, AccountStore(application), execute = MailEngine::execute)
+    constructor(application: Application) : this(application, MailClient.shared(application))
+
+    internal constructor(
+        application: Application,
+        store: AccountStore,
+        preferences: SharedPreferences =
+            application.getSharedPreferences("swipes", Context.MODE_PRIVATE),
+        execute: (Account, String, JSONObject) -> JSONObject,
+    ) : this(application, MailClient(application, store, execute), preferences)
 
     private val service = lazy { AuthorizationService(application) }
     private val auth by service
@@ -51,8 +56,13 @@ internal constructor(
         swipes = settings
     }
 
-    var accounts by mutableStateOf(emptyList<Account>())
-        private set
+    val accounts
+        get() = client.accounts
+
+    val fetchSettings
+        get() = client.settings
+
+    fun setFetchSettings(value: FetchSettings) = work { client.configure(value) }
 
     var selected by mutableStateOf<String?>(null)
         private set
@@ -84,13 +94,45 @@ internal constructor(
     var query by mutableStateOf("")
 
     init {
+        viewModelScope.launch {
+            client.updates.collect { key ->
+                launch {
+                    snapshotFlow { busy }.first { !it }
+                    if (folder == Folder.Inbox && (selected == null || selected == key)) {
+                        client.cached(key)?.let { page ->
+                            applyPages(
+                                mapOf(key to page.withHistory(letters, older[key] ?: page.before))
+                            )
+                        }
+                    }
+                }
+            }
+        }
         loadAccounts()
     }
 
+    private fun scheduleFetches() {
+        try {
+            client.reconcile()
+        } catch (e: MailFailure) {
+            notice = e.message
+        }
+    }
+
     fun loadAccounts() = work {
-        accounts = withContext(Dispatchers.IO) { store.load() }
+        client.load()
         accountsLoaded = true
-        if (accounts.isNotEmpty()) refreshPage()
+        scheduleFetches()
+        if (accounts.isNotEmpty()) {
+            applyPages(
+                accounts
+                    .mapNotNull { account ->
+                        client.cached(account.key)?.let { account.key to it }
+                    }
+                    .toMap()
+            )
+            refreshPage(initial = true)
+        }
     }
 
     override fun onCleared() {
@@ -118,30 +160,6 @@ internal constructor(
         }
     }
 
-    private fun persist(updated: List<Account>) {
-        store.save(updated)
-        accounts = updated
-    }
-
-    private suspend fun call(account: Account, request: JSONObject): JSONObject {
-        val token =
-            if (account.provider == Provider.Outlook) {
-                val state = AuthState.jsonDeserialize(account.secret)
-                val access = Outlook.access(auth, state)
-                val fresh = state.jsonSerializeString()
-                if (fresh != account.secret && account in accounts) {
-                    persist(
-                        accounts.map {
-                            if (it === account) Account(it.provider, it.address, it.login, fresh)
-                            else it
-                        }
-                    )
-                }
-                access
-            } else account.secret
-        return withContext(Dispatchers.IO) { execute(account, token, request) }
-    }
-
     fun microsoft(address: String, clientId: String): Intent {
         val request = Outlook.request(clientId, address)
         pending = address to request.state
@@ -165,8 +183,9 @@ internal constructor(
     fun connect(account: Account) = work { addAccount(account) }
 
     private suspend fun addAccount(account: Account) {
-        val first = page(account, Folder.Inbox, 0)
-        persist(accounts.filterNot { it.key == account.key } + account)
+        val first = client.check(account)
+        client.replace(account.key, account)
+        scheduleFetches()
         selected = account.key
         folder = Folder.Inbox
         letters = first.letters
@@ -176,19 +195,14 @@ internal constructor(
     }
 
     fun remove(account: Account) = work {
-        persist(accounts - account)
+        client.replace(account.key, null)
+        scheduleFetches()
         selected = null
         folder = Folder.Inbox
         query = ""
         letters = emptyList()
         older = emptyMap()
         if (accounts.isNotEmpty()) refreshPage()
-    }
-
-    private suspend fun page(account: Account, target: Folder, before: Int): Page {
-        val request =
-            JSONObject().put("op", "list").put("folder", target.name).put("before", before)
-        return Page.parse(account.key, target, call(account, request))
     }
 
     fun refreshCurrentFolder(onLoaded: () -> Unit) =
@@ -209,30 +223,37 @@ internal constructor(
             refreshPage(loadMore)
         }
 
-    private suspend fun refreshPage(loadMore: Boolean = false) = coroutineScope {
-        val active = accounts.filter {
-            (selected == null || it.key == selected) && (!loadMore || (older[it.key] ?: 0) > 0)
-        }
-        val results =
-            active
-                .map { account ->
-                    async {
-                        try {
-                            account.key to
-                                page(
-                                    account,
-                                    folder,
-                                    if (loadMore) older.getValue(account.key) else 0,
-                                )
-                        } catch (e: MailFailure) {
-                            notice = "${account.address} · ${e.message}"
-                            null
+    private suspend fun refreshPage(loadMore: Boolean = false, initial: Boolean = false) =
+        coroutineScope {
+            val active = accounts.filter {
+                (!initial || client.cached(it.key, freshOnly = true) == null) &&
+                    (selected == null || it.key == selected) &&
+                    (!loadMore || (older[it.key] ?: 0) > 0)
+            }
+            val results =
+                active
+                    .map { account ->
+                        async {
+                            try {
+                                account.key to
+                                    client.page(
+                                        account.key,
+                                        folder,
+                                        if (loadMore) older.getValue(account.key) else 0,
+                                    )
+                            } catch (e: MailFailure) {
+                                notice = "${account.address} · ${e.message}"
+                                null
+                            }
                         }
                     }
-                }
-                .awaitAll()
-                .filterNotNull()
-                .toMap()
+                    .awaitAll()
+                    .filterNotNull()
+                    .toMap()
+            applyPages(results, loadMore)
+        }
+
+    private fun applyPages(results: Map<String, Page>, loadMore: Boolean = false) {
         val previous = if (loadMore) letters else letters.filterNot { it.owner in results }
         letters =
             (previous + results.values.flatMap { it.letters })
@@ -241,19 +262,17 @@ internal constructor(
         older = older + results.mapValues { it.value.before }
     }
 
-    fun account(owner: String) = accounts.first { it.key == owner }
-
     fun open(letter: Letter) = work {
         opened = letter
         body = null
-        val text = call(account(letter.owner), letter.request("open")).getString("body")
+        val text = client.call(letter.owner, letter.request("open")).getString("body")
         if (opened?.key != letter.key) return@work
         body = text
         if (!letter.seen) mark(letter, true)
     }
 
     private suspend fun mark(letter: Letter, seen: Boolean) {
-        call(account(letter.owner), letter.request("seen").put("seen", seen))
+        client.call(letter.owner, letter.request("seen").put("seen", seen))
         letters = letters.map { if (it.key == letter.key) it.copy(seen = seen) else it }
         if (opened?.key == letter.key) opened = letter.copy(seen = seen)
     }
@@ -262,7 +281,7 @@ internal constructor(
 
     fun move(letter: Letter, action: SwipeAction) = work {
         if (!action.availableIn(letter.folder)) return@work
-        call(account(letter.owner), letter.request(action.name.lowercase()))
+        client.call(letter.owner, letter.request(action.name.lowercase()))
         letters = letters.filterNot { it.key == letter.key }
         opened = null
         body = null
@@ -270,7 +289,7 @@ internal constructor(
     }
 
     fun send(message: Draft) = work {
-        val result = call(account(message.from), message.request())
+        val result = client.call(message.from, message.request())
         draft = null
         notice = result.optString("warning", "Sent")
     }

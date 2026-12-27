@@ -52,6 +52,7 @@ private fun date(time: Long, full: Boolean = false): String {
 private fun Accounts(model: MailModel, close: () -> Unit) {
     var removing by remember { mutableStateOf<Account?>(null) }
     var gestures by rememberSaveable { mutableStateOf(false) }
+    var fetching by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
             Heading("Mailboxes")
@@ -96,9 +97,11 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
             TextButton({ gestures = true }) {
                 Text("Swipe gestures")
             }
+            TextButton({ fetching = true }) { Text("Automatic fetching") }
             Spacer(Modifier.height(20.dp))
         }
         if (gestures) SwipeDialog(model) { gestures = false }
+        if (fetching) FetchDialog(model) { fetching = false }
         removing?.let { account ->
             AlertDialog(
                 onDismissRequest = { removing = null },
@@ -118,6 +121,87 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                 },
                 dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
             )
+        }
+    }
+}
+
+@Composable
+private fun FetchDialog(model: MailModel, close: () -> Unit) {
+    var settings by remember { mutableStateOf(model.fetchSettings) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Automatic fetching") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Android may delay inbox checks to save battery.")
+                IntervalMenu("Default", settings.default) {
+                    settings = settings.copy(default = requireNotNull(it))
+                }
+                HorizontalDivider()
+                model.accounts.forEach { account ->
+                    IntervalMenu(
+                        account.address,
+                        settings.overrides[account.key],
+                        settings.default,
+                    ) { interval ->
+                        val overrides =
+                            if (interval == null) settings.overrides - account.key
+                            else settings.overrides + (account.key to interval)
+                        settings = settings.copy(overrides = overrides)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                model.setFetchSettings(settings)
+                close()
+            }) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun IntervalMenu(
+    label: String,
+    current: FetchInterval?,
+    default: FetchInterval? = null,
+    choose: (FetchInterval?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Column(Modifier.fillMaxWidth().clickable { expanded = true }.padding(vertical = 14.dp)) {
+            Text(label, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    current?.label ?: "Use default (${default?.label})",
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(Icons.Default.ArrowDropDown, null)
+            }
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            if (default != null)
+                DropdownMenuItem(
+                    text = { Text("Use default") },
+                    onClick = {
+                        choose(null)
+                        expanded = false
+                    },
+                )
+            FetchInterval.entries.forEach { interval ->
+                DropdownMenuItem(
+                    text = { Text(interval.label) },
+                    onClick = {
+                        choose(interval)
+                        expanded = false
+                    },
+                )
+            }
         }
     }
 }

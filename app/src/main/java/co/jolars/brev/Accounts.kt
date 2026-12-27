@@ -16,9 +16,12 @@ import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 import net.openid.appauth.*
 import org.json.JSONArray
+import org.json.JSONObject
 
 class AccountStore(context: Context, name: String = "accounts") {
     private val file = AtomicFile(File(context.noBackupFilesDir, name))
+    private val settings = AtomicFile(File(context.noBackupFilesDir, "$name.fetch"))
+    private val inbox = AtomicFile(File(context.noBackupFilesDir, "$name.inbox"))
     private val alias = "brev.$name"
     private val key: SecretKey by lazy {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -38,19 +41,39 @@ class AccountStore(context: Context, name: String = "accounts") {
             }
     }
 
-    fun load(): List<Account> {
-        if (!file.baseFile.exists()) return emptyList()
+    fun load(): List<Account> = JSONArray(read(file) ?: "[]").objects().map { Account.parse(it) }
+
+    fun save(accounts: List<Account>) =
+        write(file, JSONArray(accounts.map { it.json() }).toString())
+
+    internal fun loadFetch() = FetchSettings.parse(JSONObject(read(settings) ?: "{}"))
+
+    internal fun saveFetch(value: FetchSettings) = write(settings, value.json().toString())
+
+    internal fun loadInbox() = JSONObject(read(inbox) ?: "{}")
+
+    internal fun saveInbox(data: JSONObject) {
+        try {
+            if (data.length() == 0) inbox.delete() else write(inbox, data.toString())
+        } catch (_: Exception) {
+            // A cache write failure must not turn a successful server move into a failed move.
+            inbox.delete()
+        }
+    }
+
+    private fun read(file: AtomicFile): String? {
+        if (!file.baseFile.exists()) return null
         val data = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
         val bytes = cipher.doFinal(data, 12, data.size - 12)
-        return JSONArray(bytes.decodeToString()).objects().map { Account.parse(it) }
+        return bytes.decodeToString()
     }
 
-    fun save(accounts: List<Account>) {
+    private fun write(file: AtomicFile, value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        val data = JSONArray(accounts.map { it.json() }).toString().encodeToByteArray()
+        val data = value.encodeToByteArray()
         val encrypted = cipher.iv + cipher.doFinal(data)
         val stream = file.startWrite()
         try {

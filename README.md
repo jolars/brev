@@ -14,6 +14,18 @@ archive messages from Inbox and Trash. To change either gesture or turn it off,
 open **Mailboxes** and select **Swipe gestures**. Your choices apply to all
 accounts.
 
+## Automatic fetching
+
+Open **Mailboxes** and select **Automatic fetching**. Choose a default interval
+of 15, 30, or 60 minutes, or leave it on **Manual**. Each account follows the
+default unless you choose a different interval for it. Select **Use default** to
+remove an override.
+
+Brev checks each scheduled inbox when a network is available. Android may delay
+checks to save battery. Brev encrypts the latest 40 message headers per
+scheduled account on your device. It downloads the body when you open a message.
+You can still pull down to refresh at any time.
+
 ## Add an account
 
 Choose a provider on first launch. To add another, open **Mailboxes** and select
@@ -46,8 +58,8 @@ Brev requests delegated `IMAP.AccessAsUser.All`, `SMTP.Send`, and
 ## Current limits
 
 This first version supports one recipient per message. It can read messages up
-to 8 MiB including attachments. It has no attachment viewer, background sync,
-notifications, or offline mailbox. Unsent drafts live in memory and can be lost
+to 8 MiB including attachments. It has no attachment viewer, notifications, or
+offline access to message bodies. Unsent drafts live in memory and can be lost
 if Android stops the app. Archiving and deleting require IMAP MOVE and an
 existing destination folder.
 

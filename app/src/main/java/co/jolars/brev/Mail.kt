@@ -127,6 +127,20 @@ class Draft(
 }
 
 class Page(val letters: List<Letter>, val before: Int) {
+    // Keep already loaded history only when the new page overlaps the same UID sequence.
+    fun withHistory(previous: List<Letter>, cursor: Int): Page {
+        if (before == 0 || letters.isEmpty()) return this
+        val oldest = letters.minBy { it.uid }
+        if (previous.none { it.key == oldest.key }) return this
+        val history = previous.filter {
+            it.owner == oldest.owner &&
+                it.folder == oldest.folder &&
+                it.validity == oldest.validity &&
+                it.uid < oldest.uid
+        }
+        return if (history.isEmpty()) this else Page(letters + history, cursor)
+    }
+
     companion object {
         fun parse(owner: String, folder: Folder, data: JSONObject): Page {
             val rows = data.getJSONArray("messages")

@@ -7,6 +7,64 @@ import org.junit.Test
 
 class MailTest {
     @Test
+    fun fetchSchedulesGroupAccountsAndRespectExplicitManualOverrides() {
+        val keys = listOf("home", "work", "school", "other")
+        val off = FetchSettings.parse(JSONObject())
+        assertTrue(off.schedules(keys).isEmpty())
+        val settings =
+            FetchSettings(
+                FetchInterval.HalfHour,
+                mapOf("work" to FetchInterval.QuarterHour, "school" to FetchInterval.Manual),
+            )
+        val restored = FetchSettings.parse(JSONObject(settings.json().toString()))
+        assertEquals(settings, restored)
+        assertEquals(
+            mapOf(
+                FetchInterval.HalfHour to listOf("home", "other"),
+                FetchInterval.QuarterHour to listOf("work"),
+            ),
+            restored.schedules(keys),
+        )
+        assertEquals(
+            mapOf(FetchInterval.QuarterHour to listOf("work")),
+            restored.copy(default = FetchInterval.Manual).schedules(keys),
+        )
+        assertEquals(
+            mapOf(FetchInterval.Hour to listOf("home", "other")),
+            restored.copy(default = FetchInterval.Hour).schedules(keys - "work"),
+        )
+        assertEquals(
+            FetchInterval.HalfHour,
+            restored.copy(overrides = emptyMap()).interval("school"),
+        )
+    }
+
+    @Test
+    fun inboxCacheTracksReadStateAndMovesOnlyForMatchingMessageIds() {
+        assertFalse(response.applyChange(letter.copy(folder = Folder.Sent).request("delete")))
+        assertFalse(response.applyChange(letter.copy(validity = 9).request("archive")))
+        assertFalse(response.applyChange(letter.copy(uid = 4).request("delete")))
+        assertFalse(response.applyChange(letter.request("open")))
+        assertTrue(response.applyChange(letter.request("seen").put("seen", false)))
+        assertFalse(Page.parse("work", Folder.Inbox, response).letters.single().seen)
+        assertTrue(response.applyChange(letter.request("delete")))
+        assertTrue(Page.parse("work", Folder.Inbox, response).letters.isEmpty())
+    }
+
+    @Test
+    fun scheduledRefreshKeepsOlderPagesOnlyWhenTheyOverlap() {
+        val older = letter.copy(uid = 1)
+        val recent = letter.copy(uid = letter.uid + 1)
+        val page = Page(listOf(recent, letter), 40)
+        val previous = listOf(letter, older, older.copy(owner = "home"))
+        val combined = page.withHistory(previous, 3)
+        assertEquals(listOf(recent, letter, older), combined.letters)
+        assertEquals(3, combined.before)
+        assertSame(page, page.withHistory(listOf(older), 3))
+        assertSame(page, page.withHistory(previous.map { it.copy(validity = 9) }, 3))
+    }
+
+    @Test
     fun swipesRespectDirectionAndFolder() {
         val defaults = SwipeSettings()
         for (folder in Folder.entries) {

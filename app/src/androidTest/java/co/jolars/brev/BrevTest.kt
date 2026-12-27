@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -17,6 +19,60 @@ import org.junit.Test
 class BrevTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun scheduledChecksUseOverridesAndRestoreEncryptedInboxHeaders() {
+        val store = AccountStore(app, "fetch-test")
+        val accounts =
+            listOf("one", "two", "three").map {
+                Account(Provider.Fastmail, "$it@example.org", it, "fake")
+            }
+        store.save(accounts)
+        store.saveFetch(FetchSettings())
+        store.saveInbox(JSONObject())
+        val requests = CopyOnWriteArrayList<String>()
+        var scheduled = emptySet<FetchInterval>()
+        fun newClient() =
+            MailClient(
+                app,
+                store,
+                { account, _, request ->
+                    check(
+                        request.getString("op") == "list" && request.getString("folder") == "Inbox"
+                    )
+                    requests.add(account.login)
+                    if (account.login == "two") throw MailFailure("Offline")
+                    JSONObject(
+                        """{"before":0,"messages":[{"uid":8,"validity":2,"subject":"Private header","seen":false}]}"""
+                    )
+                },
+            ) {
+                scheduled = it
+            }
+        runBlocking(Dispatchers.Main) {
+            val client = newClient()
+            client.load()
+            client.configure(
+                FetchSettings(FetchInterval.Hour, mapOf(accounts[2].key to FetchInterval.Manual))
+            )
+            assertEquals(setOf(FetchInterval.Hour), scheduled)
+            client.fetch(FetchInterval.QuarterHour)
+            assertTrue(requests.isEmpty())
+            client.fetch(FetchInterval.Hour)
+            assertEquals(listOf("one", "two"), requests.sorted())
+            val restored = newClient()
+            restored.load()
+            val key = accounts.first().key
+            assertEquals("Private header", restored.cached(key, true)?.letters?.single()?.subject)
+            assertNull(restored.cached(accounts[1].key))
+            val bytes = File(app.noBackupFilesDir, "fetch-test.inbox").readBytes()
+            assertFalse(bytes.decodeToString().contains("Private header"))
+            restored.configure(FetchSettings())
+            assertTrue(scheduled.isEmpty())
+            assertEquals(0, store.loadInbox().length())
+        }
+        store.save(emptyList())
+    }
 
     @Test
     fun swipesMoveMessagesOnlyAfterSuccessfulRequests() {
