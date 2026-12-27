@@ -14,7 +14,7 @@ folder.
 
 Brev displays HTML when available. Open the three-dot menu in the top right of a
 message and choose **Plain text** or **Show HTML** to switch versions. Brev
-blocks remote images each time you open a message. **Load images** allows HTTPS
+blocks remote images each time you open a message. **Show images** allows HTTPS
 images for that message until you close it. Loading images can tell the sender
 that you opened the message. Brev disables scripts and forms and opens web links
 in your browser.
@@ -87,7 +87,7 @@ downloads the file when you choose an action. Opening and sharing use temporary
 files in the app's private cache.
 
 Choose **Show embedded images** to download images included in an HTML message.
-This keeps remote images blocked unless you separately choose **Load images**.
+This keeps remote images blocked unless you separately choose **Show images**.
 
 Tap the paperclip while writing a new message or reply to select one or more
 files. Tap the cross beside a file to remove it. You can also share files to

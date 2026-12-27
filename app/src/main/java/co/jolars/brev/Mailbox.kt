@@ -555,8 +555,8 @@ fun Reader(model: MailModel, letter: Letter) {
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    HorizontalDivider(Modifier.padding(vertical = 20.dp))
                     val message = model.body
+                    MessageImageBanner(message, display)
                     message?.message?.invitation?.let { InvitationCard(model, letter, it) }
                     if (message != null) MessageContent(message, display)
                     else if (!model.busy) Text("Message unavailable", fontSize = 17.sp)

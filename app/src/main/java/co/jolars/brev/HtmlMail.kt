@@ -7,7 +7,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.util.Base64
@@ -154,6 +157,39 @@ internal fun MessageFormatMenu(content: ReaderBody?, state: MessageDisplay) {
 }
 
 @Composable
+internal fun MessageImageBanner(content: ReaderBody?, state: MessageDisplay) {
+    if (content?.display?.remoteImages != true || state.images || state.plain || state.failed) {
+        HorizontalDivider(Modifier.padding(vertical = 20.dp))
+        return
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(painterResource(R.drawable.image), null)
+            Text(
+                "Remote images blocked",
+                Modifier.weight(1f).padding(vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(
+                onClick = { state.images = true },
+                modifier = Modifier.widthIn(max = 144.dp),
+            ) {
+                Text("Show images")
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MessageContent(
     content: ReaderBody,
     state: MessageDisplay,
@@ -166,8 +202,6 @@ internal fun MessageContent(
         Text(content.message.text, fontSize = 17.sp, lineHeight = 26.sp)
         return
     }
-    if (!state.images && display.remoteImages)
-        TextButton({ state.images = true }) { Text("Load images") }
     key(state, state.images, display) {
         render(display, state.images) { state.failed = true }
     }

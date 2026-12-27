@@ -92,6 +92,7 @@ class BrevTest {
             Column {
                 val state = androidx.compose.runtime.remember(key.value) { MessageDisplay() }
                 MessageFormatMenu(message, state)
+                MessageImageBanner(message, state)
                 MessageContent(message, state) { _, allow, _ ->
                     Text(if (allow) "Allowed" else "Blocked")
                 }
@@ -103,7 +104,10 @@ class BrevTest {
             }
         }
         waitBlocked()
-        ui.onNodeWithText("Load images").performClick()
+        ui.onNodeWithText("Remote images blocked").assertIsDisplayed()
+        ui.onNodeWithText("Show images").performClick()
+        ui.onNodeWithText("Remote images blocked").assertDoesNotExist()
+        ui.onNodeWithText("Show images").assertDoesNotExist()
         ui.onNodeWithText("Allowed").assertIsDisplayed()
         ui.onNodeWithText("Plain text").assertDoesNotExist()
         ui.onNodeWithContentDescription("Message options").performClick()
@@ -114,6 +118,7 @@ class BrevTest {
         ui.onNodeWithText("Allowed").assertIsDisplayed()
         ui.runOnIdle { key.value = "second" }
         waitBlocked()
+        ui.onNodeWithText("Show images").assertIsDisplayed()
         ui.runOnIdle { key.value = "first" }
         waitBlocked()
     }
