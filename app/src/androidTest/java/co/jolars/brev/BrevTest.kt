@@ -551,7 +551,7 @@ class BrevTest {
             account.key,
             Folder.Sent,
             JSONObject(
-                """{"before":0,"messages":[{"uid":3,"validity":2,"date":2,"name":"Ada","parent":"sent@example.org",
+                """{"before":0,"messages":[{"uid":3,"validity":2,"date":2,"name":"Ada","address":"ada@example.org","parent":"sent@example.org",
                 "references":["root@example.org"],"subject":"Re: Plan","seen":true}]}"""
             ),
         )
@@ -592,8 +592,15 @@ class BrevTest {
         ui.onNodeWithText("Re: Plan").performClick()
         waitFor("Body 2")
         ui.onNodeWithText("Body 1").assertDoesNotExist()
-        ui.onNodeWithText("Me to Ada").performClick()
+        val header = ui.onNodeWithText("Me to Ada")
+        val collapsed = header.fetchSemanticsNode().boundsInRoot
+        header.performClick()
         waitFor("Body 3")
+        ui.onNodeWithText("ada@example.org").assertIsDisplayed()
+        assertEquals(collapsed, header.fetchSemanticsNode().boundsInRoot)
+        header.performClick()
+        ui.onNodeWithText("ada@example.org").assertDoesNotExist()
+        assertEquals(collapsed, header.fetchSemanticsNode().boundsInRoot)
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Conversation view").performScrollTo().performClick()

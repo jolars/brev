@@ -225,8 +225,7 @@ internal fun MessageFormatMenu(
 @Composable
 internal fun MessageImageBanner(content: ReaderBody?, state: MessageDisplay) {
     if (content?.display?.remoteImages != true || state.images || state.plain || state.failed) {
-        if (isSystemInDarkTheme()) Spacer(Modifier.height(20.dp))
-        else HorizontalDivider(Modifier.padding(vertical = 20.dp))
+        Spacer(Modifier.height(16.dp))
         return
     }
     Surface(

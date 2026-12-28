@@ -534,6 +534,7 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
             }
         }
         items(session.messages, key = { it.key }) { item ->
+            if (!dark && item.key != session.messages.first().key) HorizontalDivider()
             val state = session.display(item, model.imageTrust.allows(item))
             ReaderMessage(model, session, item, state, multiple, dark)
         }
@@ -563,8 +564,10 @@ private fun ReaderMessage(
                 else Modifier
             )
             .padding(
-                horizontal = if (dark) 16.dp else 0.dp,
-                vertical = if (expanded) 16.dp else 4.dp,
+                start = if (dark) 16.dp else 0.dp,
+                end = if (dark) 16.dp else 0.dp,
+                top = if (multiple) 8.dp else 16.dp,
+                bottom = if (expanded) 16.dp else 8.dp,
             )
     ) {
         if (multiple) {
@@ -588,8 +591,6 @@ private fun ReaderMessage(
                             overflow = TextOverflow.Ellipsis,
                             fontWeight = if (letter.seen) FontWeight.Medium else FontWeight.Bold,
                         )
-                        if (expanded && letter.name.isNotBlank())
-                            Text(letter.address, fontSize = 13.sp)
                         Text(
                             date(letter.time, true),
                             fontSize = 12.sp,
@@ -638,7 +639,13 @@ private fun ReaderMessage(
                     model.trustImages(letter.owner, sender, allow)
                 }
             }
-            if (!dark) HorizontalDivider()
+            if (expanded && letter.name.isNotBlank() && letter.address.isNotBlank())
+                Text(
+                    letter.address,
+                    Modifier.padding(start = 30.dp),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
         } else if (dark) DarkSenderHeader(letter)
         else {
             Text(
