@@ -38,6 +38,37 @@ class ConversationsTest {
         )
 
     @Test
+    fun tiedMailKeepsItsPositionAsAccountsRefreshInEitherOrder() {
+        val read = letter(9, "same")
+        val unread = read.copy(owner = "work@example.org", seen = false)
+        val laterUid = letter(10, "another").copy(time = read.time)
+        val newer = unread.copy(uid = 1, parent = "new", time = read.time + 1000)
+        val expected = listOf(newer, laterUid, read, unread)
+        for (incoming in
+            listOf(expected, expected.reversed(), listOf(read, unread, newer, laterUid))) {
+            assertEquals(expected, incoming.sortedWith(newestFirst))
+            assertEquals(expected, conversations(incoming, incoming).map { it.anchor })
+            assertEquals(
+                expected.map { it.key },
+                incoming.map { it.copy(seen = !it.seen) }.sortedWith(newestFirst).map { it.key },
+            )
+        }
+    }
+
+    @Test
+    fun tiedRepliesKeepTheSameAnchorPreviewAndReaderOrder() {
+        val first = letter(9, "original")
+        val reply = letter(10, "answer", "original").copy(time = first.time)
+        val thread = listOf(first, reply)
+        for (incoming in listOf(thread, thread.reversed())) {
+            val conversation = conversations(incoming, incoming).single()
+            assertEquals(reply, conversation.anchor)
+            assertEquals(reply, conversation.latest)
+            assertEquals(thread, conversation.messages)
+        }
+    }
+
+    @Test
     fun followsMissingAncestorsAndBridgesWithoutMatchingBySubject() {
         val root = letter(1, "root")
         val sibling = letter(2, "sibling", "missing").copy(seen = false)

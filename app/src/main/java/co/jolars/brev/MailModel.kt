@@ -215,6 +215,7 @@ internal constructor(
                             (selected == null || selected == it.owner)
                     })
                 .distinctBy { it.key }
+                .sortedWith(newestFirst)
     }
 
     internal fun mailboxRows(exiting: Set<String>): List<Conversation> {
@@ -279,7 +280,6 @@ internal constructor(
                                 .flatMap {
                                     client.cached(it.key, target, search = term)?.letters.orEmpty()
                                 }
-                                .sortedByDescending { it.time }
                     }
                 }
         }
@@ -372,7 +372,7 @@ internal constructor(
         scheduleFetches()
         selected = account.key
         folder = Folder.Inbox
-        rows = first.letters
+        rows = first.letters.sortedWith(newestFirst)
         older = mapOf(account.key to first.before)
         query = ""
         adding = false
@@ -508,7 +508,7 @@ internal constructor(
         rows =
             (previous + results.values.flatMap { it.letters })
                 .distinctBy { it.key }
-                .sortedByDescending { it.time }
+                .sortedWith(newestFirst)
         older = (if (replace) emptyMap() else older) + results.mapValues { it.value.before }
     }
 
@@ -829,7 +829,7 @@ internal constructor(
                     return@launch
                 val copy = sent.letters.firstOrNull { it.parent == id } ?: return@launch
                 if (session.contains(copy)) return@launch
-                session.messages = (session.messages + copy).sortedBy { it.time }
+                session.messages = (session.messages + copy).sortedWith(newestFirst.reversed())
                 session.expanded[copy.key] = true
                 loadExpanded(session, copy)
             } catch (e: CancellationException) {

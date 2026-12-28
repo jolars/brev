@@ -41,6 +41,15 @@ internal class ThreadIndex {
 
 internal fun Letter.threadIds() = references + listOfNotNull(parent.takeIf { it.isNotBlank() })
 
+// Account refreshes finish independently. Break timestamp ties with the full
+// IMAP identity so response order and read flags cannot move a row.
+internal val newestFirst =
+    compareByDescending<Letter> { it.time }
+        .thenBy { it.owner }
+        .thenBy { it.folder.name }
+        .thenByDescending { it.validity }
+        .thenByDescending { it.uid }
+
 internal class Conversation(val anchor: Letter, val messages: List<Letter>) {
     val latest = messages.last()
     val unread = messages.any { !it.seen }
@@ -66,28 +75,24 @@ internal fun conversations(visible: List<Letter>, context: List<Letter>): List<C
             fun group(letter: Letter) = letter.threadIds().firstOrNull()?.let { index.root(it) }
             val groups = all.groupBy(::group)
             val used = mutableSetOf<String>()
-            seeds
-                .sortedByDescending { it.time }
-                .mapNotNull { anchor ->
-                    val id = group(anchor) ?: return@mapNotNull Conversation(anchor, listOf(anchor))
-                    if (!used.add(id)) return@mapNotNull null
-                    val members = groups.getValue(id)
-                    // Providers can expose the same mail in Sent and All Mail.
-                    val localIds =
-                        members
-                            .filter { it.folder == anchor.folder }
-                            .mapTo(hashSetOf()) { it.parent }
-                    Conversation(
-                        anchor,
-                        members
-                            .filter {
-                                it.folder == anchor.folder ||
-                                    it.parent.isBlank() ||
-                                    localIds.add(it.parent)
-                            }
-                            .sortedBy { it.time },
-                    )
-                }
+            seeds.sortedWith(newestFirst).mapNotNull { anchor ->
+                val id = group(anchor) ?: return@mapNotNull Conversation(anchor, listOf(anchor))
+                if (!used.add(id)) return@mapNotNull null
+                val members = groups.getValue(id)
+                // Providers can expose the same mail in Sent and All Mail.
+                val localIds =
+                    members.filter { it.folder == anchor.folder }.mapTo(hashSetOf()) { it.parent }
+                Conversation(
+                    anchor,
+                    members
+                        .filter {
+                            it.folder == anchor.folder ||
+                                it.parent.isBlank() ||
+                                localIds.add(it.parent)
+                        }
+                        .sortedWith(newestFirst.reversed()),
+                )
+            }
         }
-        .sortedByDescending { it.latest.time }
+        .sortedWith(compareBy(newestFirst) { it.latest })
 }
