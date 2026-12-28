@@ -226,11 +226,17 @@ internal class MailCache(
         if (folder.custom) save(File(dir, "before"), data.getInt("before").toString())
     }
 
-    fun local(key: String, folder: Folder, offset: Int = 0, search: String = ""): Page? {
+    fun local(
+        key: String,
+        folder: Folder,
+        offset: Int = 0,
+        search: String = "",
+        fuzzy: Boolean = false,
+    ): Page? {
         val dir = current(key, folder) ?: return null
         val files = blocks(dir)
         val letters = mutableListOf<Letter>()
-        val accepts = searchPredicate(search)
+        val accepts = searchPredicate(search, fuzzy)
         for (index in offset until files.size) {
             val data = JSONObject().put("messages", JSONArray(rows(files[index]))).put("before", 0)
             letters += Page.parse(key, folder, data).letters.filter(accepts)

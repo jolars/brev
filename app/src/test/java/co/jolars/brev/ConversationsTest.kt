@@ -156,6 +156,23 @@ class ConversationsTest {
     }
 
     @Test
+    fun fuzzySearchIsOptionalAndAllowsOnlyOneTypoPerTerm() {
+        val mail =
+            letter(1, "original")
+                .copy(name = "Ada Lovelace", subject = "Team meeting today", seen = false)
+        val scope = MailSearch("from:lovlace subject:meeitng is:unread", null, null)
+        assertTrue(scope.matches(listOf(mail), emptyList()).isEmpty())
+        assertEquals(listOf(mail), scope.copy(fuzzy = true).matches(listOf(mail), emptyList()))
+        for (term in listOf("meetng", "meeeting", "MEETONG", "meeitng", "team meetng", "meet")) {
+            assertTrue(term, searchPredicate(term, fuzzy = true)(mail))
+        }
+        for (term in listOf("metong", "Ava", "subject:dayy", """subject:"meetng" """, "is:unred")) {
+            assertFalse(term, searchPredicate(term, fuzzy = true)(mail))
+        }
+        assertFalse(searchPredicate("is:unread", fuzzy = true)(mail.copy(seen = true)))
+    }
+
+    @Test
     fun searchCombinesInboxAndArchiveWithoutDuplicatingAllMailCopies() {
         val inbox = letter(1, "original")
         val archived = letter(1, "archived").copy(folder = Folder.Archive)

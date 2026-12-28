@@ -355,9 +355,15 @@ internal class MailClient(
             }
         }
 
-    suspend fun cached(key: String, folder: Folder, offset: Int = 0, search: String = "") = onDisk {
+    suspend fun cached(
+        key: String,
+        folder: Folder,
+        offset: Int = 0,
+        search: String = "",
+        fuzzy: Boolean = false,
+    ) = onDisk {
         try {
-            local(key, folder, offset, search)
+            local(key, folder, offset, search, fuzzy)
         } catch (_: Exception) {
             null
         }

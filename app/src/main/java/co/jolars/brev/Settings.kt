@@ -110,6 +110,20 @@ internal fun Settings(model: MailModel, inset: Dp, back: () -> Unit) {
                         )
                         .padding(horizontal = 4.dp),
             )
+            ListItem(
+                headlineContent = { Text("Fuzzy search") },
+                supportingContent = {
+                    Text("Allow one typo in searches of four or more characters")
+                },
+                trailingContent = { Switch(checked = model.fuzzySearch, onCheckedChange = null) },
+                modifier =
+                    Modifier.toggleable(
+                            value = model.fuzzySearch,
+                            role = Role.Switch,
+                            onValueChange = model::chooseFuzzySearch,
+                        )
+                        .padding(horizontal = 4.dp),
+            )
             Entry(
                 Setting.Gestures,
                 "Swipe gestures",

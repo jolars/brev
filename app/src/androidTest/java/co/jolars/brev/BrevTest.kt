@@ -652,6 +652,8 @@ class BrevTest {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Conversation view").performScrollTo().performClick()
         ui.onNodeWithText("Conversation view").assertIsOff()
+        ui.onNodeWithText("Fuzzy search").performScrollTo().assertIsOff().performClick()
+        ui.runOnIdle { assertTrue(prefs.getBoolean("fuzzySearch", false)) }
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Plan").assertExists()
         ui.onNodeWithText("Re: Plan").assertExists()

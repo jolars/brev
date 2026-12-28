@@ -155,8 +155,44 @@ data class Letter(
                 JSONObject().put("folder", folder.name).put("uid", uid).put("validity", validity),
             )
 
-    fun matches(query: String) =
-        listOf(name, address, subject, owner).any { it.contains(query, true) }
+    fun matches(query: String, fuzzy: Boolean = false) =
+        name.matchesText(query, fuzzy) ||
+            address.matchesText(query, fuzzy) ||
+            subject.matchesText(query, fuzzy) ||
+            owner.matchesText(query, fuzzy)
+}
+
+// Keep substring matches, but only allow a typo at word boundaries.
+private fun String.matchesText(query: String, fuzzy: Boolean): Boolean {
+    if (contains(query, ignoreCase = true)) return true
+    if (!fuzzy || query.length < 4 || query.length > length + 1) return false
+    for (start in 0..length - query.length + 1) {
+        if (start > 0 && this[start - 1].isLetterOrDigit()) continue
+        var i = 0
+        while (i < query.length && start + i < length && this[start + i].equals(query[i], true)) i++
+        fun remainder(skipText: Int, skipQuery: Int): Boolean {
+            val end = start + query.length + skipText - skipQuery
+            if (end > length || (end < length && this[end].isLetterOrDigit())) return false
+            return regionMatches(
+                start + i + skipText,
+                query,
+                i + skipQuery,
+                query.length - i - skipQuery,
+                true,
+            )
+        }
+        // One missing, extra, substituted, or transposed character.
+        if (remainder(0, 1) || remainder(1, 0) || remainder(1, 1)) return true
+        if (
+            i + 1 < query.length &&
+                start + i + 1 < length &&
+                this[start + i].equals(query[i + 1], true) &&
+                this[start + i + 1].equals(query[i], true) &&
+                remainder(2, 2)
+        )
+            return true
+    }
+    return false
 }
 
 private val searchOperator =
@@ -165,20 +201,24 @@ private val searchOperator =
         RegexOption.IGNORE_CASE,
     )
 
-internal fun searchPredicate(query: String): (Letter) -> Boolean {
+internal fun searchPredicate(query: String, fuzzy: Boolean = false): (Letter) -> Boolean {
     val conditions = mutableListOf<(Letter) -> Boolean>()
     fun literal(text: String) {
         val phrase = text.trim()
-        if (phrase.isNotEmpty()) conditions.add { it.matches(phrase) }
+        if (phrase.isNotEmpty()) conditions.add { it.matches(phrase, fuzzy) }
     }
     var start = 0
     for (match in searchOperator.findAll(query)) {
         literal(query.substring(start, match.range.first))
         val value = match.groupValues[2].removeSurrounding("\"")
+        val allowTypo = fuzzy && !match.groupValues[2].startsWith('"')
         when (match.groupValues[1].lowercase()) {
             "from" ->
-                conditions.add { it.name.contains(value, true) || it.address.contains(value, true) }
-            "subject" -> conditions.add { it.subject.contains(value, true) }
+                conditions.add {
+                    it.name.matchesText(value, allowTypo) ||
+                        it.address.matchesText(value, allowTypo)
+                }
+            "subject" -> conditions.add { it.subject.matchesText(value, allowTypo) }
             else -> conditions.add { !it.seen }
         }
         start = match.range.last + 1
@@ -187,11 +227,16 @@ internal fun searchPredicate(query: String): (Letter) -> Boolean {
     return { letter -> conditions.all { it(letter) } }
 }
 
-internal data class MailSearch(val term: String, val owner: String?, val filter: Folder?) {
+internal data class MailSearch(
+    val term: String,
+    val owner: String?,
+    val filter: Folder?,
+    val fuzzy: Boolean = false,
+) {
     val folders = filter?.let { listOf(it) } ?: listOf(Folder.Inbox, Folder.Archive)
 
     fun matches(memory: List<Letter>, disk: List<Letter>): List<Letter> {
-        val accepts = searchPredicate(term)
+        val accepts = searchPredicate(term, fuzzy)
         val matches =
             (memory + disk)
                 .distinctBy { it.key }

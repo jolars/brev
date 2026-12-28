@@ -87,6 +87,8 @@ class MailCacheTest {
         assertTrue(unread().isEmpty())
         store.change("a", update.put("seen", false))
         assertEquals(601L, unread().single().uid)
+        val fuzzy = cache().local("a", Folder.Inbox, search = "subject:Letetr", fuzzy = true)!!
+        assertEquals(601, fuzzy.letters.size)
         assertTrue(cache().local("a", Folder.Inbox, search = "Letter")!!.letters.none { it.seen })
     }
 

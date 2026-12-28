@@ -207,7 +207,7 @@ internal constructor(
         private set
 
     internal val search
-        get() = MailSearch(query.trim(), selected, searchFilter)
+        get() = MailSearch(query.trim(), selected, searchFilter, fuzzySearch)
 
     internal fun filterSearch(target: Folder) {
         searchFilter = target.takeUnless { it == searchFilter }
@@ -216,6 +216,14 @@ internal constructor(
     private fun searchState(target: Folder) = standard[target] ?: current
 
     private var hits by mutableStateOf<List<Letter>?>(null)
+
+    var fuzzySearch by mutableStateOf(preferences.getBoolean("fuzzySearch", false))
+        private set
+
+    fun chooseFuzzySearch(enabled: Boolean) {
+        preferences.edit { putBoolean("fuzzySearch", enabled) }
+        fuzzySearch = enabled
+    }
 
     var threaded by mutableStateOf(preferences.getBoolean("conversationView", true))
         private set
@@ -341,7 +349,12 @@ internal constructor(
                                 .flatMap { account ->
                                     scope.folders.flatMap { target ->
                                         client
-                                            .cached(account.key, target, search = scope.term)
+                                            .cached(
+                                                account.key,
+                                                target,
+                                                search = scope.term,
+                                                fuzzy = scope.fuzzy,
+                                            )
                                             ?.letters
                                             .orEmpty()
                                     }

@@ -28,6 +28,11 @@ and `is:unread` for unread mail. Combine filters to require every condition. For
 example, `from:ada subject:"team meeting" is:unread` finds unread messages from
 Ada with “team meeting” in the subject.
 
+Turn on **Fuzzy search** in **Settings** to allow one typo in search terms of
+four or more characters. For example, `subject:meeitng` matches “meeting”.
+Quoted filter values still require an exact phrase. Fuzzy search is off by
+default.
+
 **Conversation view** groups replies within each account using the messages'
 reply headers. Open a conversation to read it in chronological order, including
 synced replies from Sent. The newest message and unread messages open expanded.
