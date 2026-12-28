@@ -307,7 +307,6 @@ fun Inbox(
                     )
                 }
             }
-            HorizontalDivider()
             PullToRefreshBox(
                 isRefreshing = model.refreshing,
                 onRefresh = ::refresh,
