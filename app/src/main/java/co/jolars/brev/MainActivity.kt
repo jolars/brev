@@ -51,11 +51,27 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MailModel>()
 
+    private var incoming by mutableStateOf<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.isMailRequest) {
+            setIntent(intent)
+            incoming = intent
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("mailRequestHandled", incoming == null)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("mailRequestHandled") != true && intent.isMailRequest)
+            incoming = intent
         enableEdgeToEdge()
         setContent {
-            var handled by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
@@ -67,16 +83,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            val request = incoming
             if (
-                !handled &&
-                    intent.action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE) &&
+                request != null &&
                     model.accounts.isNotEmpty() &&
                     !model.busy &&
                     model.accountsLoaded
             ) {
-                LaunchedEffect(Unit) {
-                    handled = true
-                    val files = intent.sharedFiles()
+                LaunchedEffect(request) {
+                    incoming = null
+                    if (model.draft != null) {
+                        model.showNotice(
+                            "Finish your current draft before opening another message."
+                        )
+                        return@LaunchedEffect
+                    }
+                    val files = request.sharedFiles()
                     if (
                         files.any { uri ->
                             uri.scheme != "content" ||
@@ -95,15 +117,12 @@ class MainActivity : ComponentActivity() {
                     }
                     val account = model.selected ?: model.accounts.first().key
                     model.draft =
-                        Draft(
-                            account,
-                            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(),
-                            body =
-                                intent
-                                    .getCharSequenceExtra(Intent.EXTRA_TEXT)
-                                    ?.toString()
-                                    .orEmpty(),
-                        )
+                        try {
+                            request.mailDraft(account)
+                        } catch (_: IllegalArgumentException) {
+                            model.showNotice("Could not open this email link.")
+                            return@LaunchedEffect
+                        }
                     if (files.isNotEmpty()) model.attach(files)
                 }
             }

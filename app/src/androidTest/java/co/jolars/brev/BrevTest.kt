@@ -96,6 +96,38 @@ class BrevTest {
     }
 
     @Test
+    fun emailIntentsResolveToBrevAndOpenEditableFieldsWithoutFiles() {
+        for (action in listOf(Intent.ACTION_SENDTO, Intent.ACTION_VIEW)) {
+            val request =
+                Intent(action, Uri.parse("mailto:ada+news@example.org?subject=Hello"))
+                    .setPackage(app.packageName)
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .putExtra(Intent.EXTRA_EMAIL, arrayOf("fallback@example.org"))
+                    .putExtra(Intent.EXTRA_CC, arrayOf("bo@example.org", "cy@example.org"))
+                    .putExtra(Intent.EXTRA_TEXT, "Message")
+                    .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://example.org/file"))
+            assertNotNull(request.resolveActivity(app.packageManager))
+            assertTrue(request.isMailRequest)
+            assertTrue(request.sharedFiles().isEmpty())
+            assertEquals(
+                Draft(
+                    "me@example.org",
+                    "ada+news@example.org",
+                    "Hello",
+                    "Message",
+                    cc = "bo@example.org, cy@example.org",
+                ),
+                request.mailDraft("me@example.org"),
+            )
+            request.data = Uri.parse("mailto:")
+            assertEquals("fallback@example.org", request.mailDraft("me@example.org").to)
+            request.data = Uri.parse("https://example.org/")
+            assertFalse(request.isMailRequest)
+            assertNull(request.resolveActivity(app.packageManager))
+        }
+    }
+
+    @Test
     fun incomingSharesAcceptSingleOrMultipleFiles() {
         val first = Uri.parse("content://example.org/a")
         val second = Uri.parse("content://example.org/b")

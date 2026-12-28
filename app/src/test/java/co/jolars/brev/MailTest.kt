@@ -7,6 +7,39 @@ import org.junit.Test
 
 class MailTest {
     @Test
+    fun mailtoDecodesEachFieldOnceAndPreservesAddressTags() {
+        val draft =
+            Draft("me@example.org")
+                .withMailto(
+                    "mailto:ada+tag%40example.org,bo@example.org?TO=cy@example.org&to=BO@example.org" +
+                        "&cc=dan@example.org&CC=eli@example.org&subject=H%C3%A9j%20%26%20C++" +
+                        "&body=One%0D%0ATwo%3Fa%3Db%26c%23d%2520&bcc=ignored@example.org#fragment"
+                )
+        assertEquals("ada+tag@example.org, bo@example.org, cy@example.org", draft.to)
+        assertEquals("dan@example.org, eli@example.org", draft.cc)
+        assertEquals("Héj & C++", draft.subject)
+        assertEquals("One\nTwo?a=b&c#d%20", draft.body)
+    }
+
+    @Test
+    fun mailtoUsesExtrasForMissingFieldsAndRejectsBadHeaders() {
+        val base =
+            Draft("me@example.org", "ada@example.org", "Meeting", "Text", cc = "bo@example.org")
+        assertEquals(base, base.withMailto("mailto:"))
+        assertEquals(base.copy(subject = "Notes"), base.withMailto("mailto:?subject=Notes"))
+        assertEquals("cy@example.org", base.withMailto("MAILTO:cy@example.org").to)
+        for (link in
+            listOf(
+                "mailto:%xx",
+                "mailto:?subject=a%0ABcc:b",
+                "mailto:a%0Db",
+                "https://example.org",
+            )) {
+            assertThrows(IllegalArgumentException::class.java) { base.withMailto(link) }
+        }
+    }
+
+    @Test
     fun recipientSuggestionsMergeAddressBooksAndRecentCorrespondents() {
         val owner = "me@example.org"
         val ada = Recipient("Ada Jones", "ada@example.org")
