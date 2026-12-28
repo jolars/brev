@@ -521,10 +521,6 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
     ) {
         Back(back)
         Spacer(Modifier.weight(1f))
-        if (!multiple)
-            TextButton({ model.toggle(letter) }, enabled = !model.busy) {
-                Text(if (letter.seen) "Mark unread" else "Mark read")
-            }
         if (SwipeAction.Archive.availableIn(members.first().folder)) {
             IconButton({ model.move(members, SwipeAction.Archive) }, enabled = !model.busy) {
                 Icon(painterResource(R.drawable.archive), "Archive")
@@ -536,8 +532,13 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
             }
         }
         if (!multiple)
-            MessageFormatMenu(model.body, display, letter.imageSender, !model.busy) { sender, allow
-                ->
+            MessageFormatMenu(
+                model.body,
+                display,
+                letter.imageSender,
+                !model.busy,
+                actions = { close -> ReadStatusOption(model, letter, close) },
+            ) { sender, allow ->
                 model.trustImages(letter.owner, sender, allow)
             }
     }
@@ -566,6 +567,18 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
             ReaderMessage(model, session, item, state, multiple, dark)
         }
     }
+}
+
+@Composable
+private fun ReadStatusOption(model: MailModel, letter: Letter, close: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(if (letter.seen) "Mark unread" else "Mark read") },
+        enabled = !model.busy,
+        onClick = {
+            close()
+            model.toggle(letter)
+        },
+    )
 }
 
 @Composable
@@ -654,9 +667,7 @@ private fun ReaderMessage(
                                     date(letter.time, true),
                                 )
                         }
-                        Option(if (letter.seen) "Mark unread" else "Mark read") {
-                            model.toggle(letter)
-                        }
+                        ReadStatusOption(model, letter, close)
                         for (action in
                             SwipeAction.entries.filter { it.availableIn(letter.folder) }) {
                             Option(action.name) { model.move(listOf(letter), action) }

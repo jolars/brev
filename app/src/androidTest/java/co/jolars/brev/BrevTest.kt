@@ -1093,7 +1093,7 @@ class BrevTest {
             ui.onNodeWithContentDescription("Compose").fetchSemanticsNode().boundsInRoot.right
         ui.onNodeWithText("Conference notes").performClick()
         waitFor("Here are the minutes.")
-        waitFor("Mark unread")
+        ui.waitUntil(5000) { !model.busy && model.opened?.seen == true }
         fun assertLightForeground(node: SemanticsNodeInteraction) {
             val pixels = node.captureToImage().toPixelMap()
             assertTrue(
@@ -1112,10 +1112,12 @@ class BrevTest {
         assertTrue(button[button.width / 2, button.height / 8].luminance() < 0.15f)
         val forward = ui.onNodeWithContentDescription("Forward").assertIsDisplayed()
         assertEquals(composeRight, forward.fetchSemanticsNode().boundsInRoot.right, 1f)
+        ui.onNodeWithText("Mark unread").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Message options").performClick()
         ui.onNodeWithText("Mark unread").performClick()
         waitFor("Marked unread")
         ui.onNodeWithText("Undo").performClick()
-        waitFor("Mark unread")
+        ui.waitUntil(5000) { !model.busy && model.opened?.seen == true }
         ui.onNodeWithContentDescription("Reply").performClick()
         ui.onNodeWithText("team@example.org").assertExists()
         ui.onNodeWithText("Write a message").performTextInput("Thanks!")
