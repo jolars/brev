@@ -212,6 +212,8 @@ internal fun Brev(model: MailModel) {
             Modifier.fillMaxSize(),
             color =
                 when {
+                    mailbox && isSystemInDarkTheme() ->
+                        MaterialTheme.colorScheme.surfaceContainerLow
                     mailbox -> MaterialTheme.colorScheme.background
                     message != null && draft == null && isSystemInDarkTheme() -> Color(0xff191a1f)
                     else -> MaterialTheme.colorScheme.surface
