@@ -55,6 +55,28 @@ private fun date(time: Long, full: Boolean = false): String {
     return stamp.format(DateTimeFormatter.ofPattern(pattern))
 }
 
+private val senderColors =
+    listOf(
+        Color(0xff7954b2),
+        Color(0xff38794c),
+        Color(0xff876453),
+        Color(0xff517284),
+        Color(0xffb45b09),
+        Color(0xff007975),
+        Color(0xffba4277),
+        Color(0xff946e00),
+        Color(0xff346bb3),
+        Color(0xff985092),
+        Color(0xffb54542),
+        Color(0xff545fb0),
+    )
+
+internal val Letter.senderColor: Color
+    get() {
+        val identity = address.ifBlank { sender }.trim().lowercase()
+        return senderColors[identity.hashCode().mod(senderColors.size)]
+    }
+
 @Composable
 private fun SenderIcon(
     conversation: Conversation,
@@ -74,13 +96,13 @@ private fun SenderIcon(
         Box(
             Modifier.size(40.dp)
                 .background(
-                    if (selected) colors.primary else colors.surfaceContainerHighest,
+                    if (selected) colors.primary else sender.senderColor,
                     CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             if (selected) Icon(Icons.Default.Check, null, tint = colors.onPrimary)
-            else Text(sender.initial, color = colors.onSurface, fontSize = 18.sp, maxLines = 1)
+            else Text(sender.initial, color = Color.White, fontSize = 18.sp, maxLines = 1)
         }
     }
 }
@@ -421,7 +443,10 @@ fun Inbox(
                                 }
                             }
                         }
-                        HorizontalDivider(Modifier.testTag("message-divider"))
+                        HorizontalDivider(
+                            Modifier.testTag("message-divider"),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
                     }
                     if (model.more && !search)
                         item {
@@ -443,13 +468,13 @@ fun Inbox(
 private fun DarkSenderHeader(letter: Letter) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(42.dp).background(Color(0xffc2c7d2), CircleShape),
+            Modifier.size(42.dp).background(letter.senderColor, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 letter.initial,
                 fontSize = 19.sp,
-                color = Color(0xff232630),
+                color = Color.White,
             )
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {

@@ -1,5 +1,6 @@
 package co.jolars.brev
 
+import androidx.compose.ui.graphics.luminance
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -105,6 +106,23 @@ class ConversationsTest {
         assertEquals(setOf(first.key, reply.key), group.batches.getValue(first.owner).keys)
         assertEquals(setOf(other.key), group.batches.getValue(other.owner).keys)
         assertEquals(Folder.Trash, group.destination)
+    }
+
+    @Test
+    fun senderColorsAreStableAndKeepWhiteInitialsLegible() {
+        val first = letter(1, "id")
+        val other =
+            letter(2, "reply")
+                .copy(name = "A", address = " ADA@example.org ", folder = Folder.Archive)
+        assertEquals(first.senderColor, other.senderColor)
+        assertEquals(
+            first.copy(address = "").senderColor,
+            other.copy(address = "", name = "ada").senderColor,
+        )
+        val colors =
+            (1..100).map { first.copy(address = "sender$it@example.org").senderColor }.toSet()
+        assertTrue(colors.size >= 8)
+        colors.forEach { assertTrue(1.05f / (it.luminance() + 0.05f) >= 4.5f) }
     }
 
     @Test
