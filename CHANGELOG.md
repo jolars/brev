@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.1](https://github.com/jolars/brev/compare/v0.12.0...v0.12.1) (2026-12-28)
+
+### Bug Fixes
+
+- keep mail with equal timestamps in a stable order across refreshes ([`73a4620`](https://github.com/jolars/brev/commit/73a462055381f29e5f9d62bead3d185b3f07223d))
+
+### Performance Improvements
+
+- keep standard folders and message previews ready in memory ([`608de9d`](https://github.com/jolars/brev/commit/608de9d1b28078db2af700436827a19358267e81))
+
 ## [0.12.0](https://github.com/jolars/brev/compare/v0.11.0...v0.12.0) (2026-12-28)
 
 ### Features
