@@ -378,10 +378,13 @@ internal class MailClient(
         withContext(Dispatchers.Default) {
             val result = mutableListOf<Letter>()
             for ((key, letters) in seeds.groupBy { it.owner }) {
-                val source = letters.first().folder
+                val loaded =
+                    letters
+                        .groupBy { it.folder }
+                        .mapValues { (_, rows) -> rows.mapTo(hashSetOf()) { it.uid } }
                 val folders =
-                    if (source == Folder.Sent) listOf(source, Folder.Inbox, Folder.Archive)
-                    else listOf(source, Folder.Sent)
+                    if (Folder.Sent in loaded) listOf(Folder.Sent, Folder.Inbox, Folder.Archive)
+                    else loaded.keys + Folder.Sent
                 val index = ThreadIndex()
                 letters.forEach { index.link(it.threadIds()) }
                 val blocks = folders.flatMap { folder ->
@@ -392,12 +395,11 @@ internal class MailClient(
                 }
                 blocks.forEach { (_, _, links) -> links.values.forEach(index::link) }
                 val roots = letters.flatMap { it.threadIds() }.mapTo(hashSetOf(), index::root)
-                val loaded = letters.mapTo(hashSetOf()) { it.uid }
                 for ((folder, file, links) in blocks) {
                     val matching =
                         links
                             .filter { (uid, ids) ->
-                                (source != folder || uid !in loaded) &&
+                                loaded[folder]?.contains(uid) != true &&
                                     ids.isNotEmpty() &&
                                     index.root(ids.first()) in roots
                             }

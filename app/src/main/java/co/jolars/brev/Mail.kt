@@ -159,6 +159,27 @@ data class Letter(
         listOf(name, address, subject, owner).any { it.contains(query, true) }
 }
 
+internal data class MailSearch(val term: String, val owner: String?, val filter: Folder?) {
+    val folders = filter?.let { listOf(it) } ?: listOf(Folder.Inbox, Folder.Archive)
+
+    fun matches(memory: List<Letter>, disk: List<Letter>): List<Letter> {
+        val matches =
+            (memory + disk)
+                .distinctBy { it.key }
+                .filter {
+                    it.folder in folders && (owner == null || it.owner == owner) && it.matches(term)
+                }
+        // All Mail can include a second copy of the same inbox message.
+        val inboxIds =
+            matches
+                .filter { it.folder == Folder.Inbox && it.parent.isNotBlank() }
+                .mapTo(hashSetOf()) { it.owner to it.parent }
+        return matches
+            .filterNot { it.folder == Folder.Archive && (it.owner to it.parent) in inboxIds }
+            .sortedWith(newestFirst)
+    }
+}
+
 data class Draft(
     val from: String,
     val to: String = "",

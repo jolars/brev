@@ -261,7 +261,8 @@ internal fun Brev(model: MailModel) {
                             positions.SaveableStateProvider(
                                 "${model.folder.name}:${model.selected.orEmpty()}"
                             ) {
-                                val listState = key(model.query) { rememberLazyListState() }
+                                val listState =
+                                    key(model.query, model.searchFilter) { rememberLazyListState() }
                                 Inbox(
                                     model,
                                     listState,

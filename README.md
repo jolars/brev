@@ -16,8 +16,12 @@ IMAP folders when you open them and saves the pages you browse for offline use.
 
 Brev keeps recent mail and previews ready for Inbox, Archive, Sent, and Trash.
 Each folder remembers your scroll position separately for each account and the
-combined view. Pull down to refresh. Search covers the sender, subject, and
-account of messages saved for the current folder.
+combined view. Pull down to refresh.
+
+Search checks the sender, subject, and account of saved messages in **Inbox**
+and **Archive** together. It respects the account you selected. Tap a folder
+button to search just that folder. Tap it again to return to Inbox and Archive,
+or clear the search to return to the folder you were browsing.
 
 **Conversation view** groups replies within each account using the messages'
 reply headers. Open a conversation to read it in chronological order, including

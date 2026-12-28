@@ -117,7 +117,7 @@ private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, cle
         clear()
     }
     fun move(action: SwipeAction) {
-        model.move(letters, action)
+        model.move(letters.filter { action.availableIn(it.folder) }, action)
         clear()
     }
     if (moving) {
@@ -130,12 +130,12 @@ private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, cle
                     if (owners.size > 1)
                         Text("Only folders shared by all selected accounts are shown.")
                     FolderChoices(model, owners) { folder ->
-                        if (folder != model.folder)
+                        if (letters.any { it.folder != folder })
                             Text(
                                 folder.label,
                                 Modifier.fillMaxWidth()
                                     .clickable(enabled = !model.busy) {
-                                        model.move(letters, folder)
+                                        model.move(letters.filter { it.folder != folder }, folder)
                                         clear()
                                     }
                                     .padding(vertical = 14.dp),
@@ -159,12 +159,12 @@ private fun SelectionToolbar(model: MailModel, selected: List<Conversation>, cle
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (SwipeAction.Archive.availableIn(model.folder)) {
+        if (letters.any { SwipeAction.Archive.availableIn(it.folder) }) {
             IconButton({ move(SwipeAction.Archive) }, enabled = !model.busy) {
                 Icon(painterResource(R.drawable.archive), "Archive selected")
             }
         }
-        if (SwipeAction.Delete.availableIn(model.folder)) {
+        if (letters.any { SwipeAction.Delete.availableIn(it.folder) }) {
             Tool(Icons.Default.Delete, "Delete selected", !model.busy) { move(SwipeAction.Delete) }
         }
         Box {
@@ -289,7 +289,8 @@ fun Inbox(
                     else Folder.entries
                 shortcuts.forEach { folder ->
                     FilterChip(
-                        selected = model.folder == folder,
+                        selected =
+                            if (search) folder in model.search.folders else model.folder == folder,
                         enabled = enabled && !selecting,
                         label = {
                             Text(
@@ -301,7 +302,8 @@ fun Inbox(
                         },
                         onClick = {
                             focus.clearFocus()
-                            model.refresh(target = folder)
+                            if (search) model.filterSearch(folder)
+                            else model.refresh(target = folder)
                         },
                         shape = CircleShape,
                     )

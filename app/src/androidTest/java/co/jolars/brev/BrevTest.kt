@@ -808,6 +808,43 @@ class BrevTest {
     }
 
     @Test
+    fun searchFolderButtonsNarrowResultsWithoutLeavingTheOriginalMailbox() {
+        val store = AccountStore(app, "search-scope-test")
+        val account = Account(Provider.Fastmail, "search@example.org", "search", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        fun page(folder: String) =
+            JSONObject(
+                """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"Notes in $folder","seen":true}]}"""
+            )
+        Folder.entries.forEach { store.cache.put(account.key, it, page(it.name)) }
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request -> page(request.getString("folder")) }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        ui.onNodeWithText("Sent").performClick()
+        ui.waitUntil(5000) { model.folder == Folder.Sent }
+        ui.onNodeWithContentDescription("Search mail").performTextInput("Notes")
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("Notes in Archive").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Notes in Inbox").assertIsDisplayed()
+        ui.onNodeWithText("Notes in Sent").assertDoesNotExist()
+        ui.onNodeWithText("Notes in Trash").assertDoesNotExist()
+        ui.onNodeWithText("Inbox").assertIsSelected()
+        ui.onNodeWithText("Archive").assertIsSelected().performClick()
+        ui.onNodeWithText("Notes in Inbox").assertDoesNotExist()
+        ui.onNodeWithText("Notes in Archive").assertIsDisplayed()
+        ui.onNodeWithText("Archive").performClick()
+        ui.onNodeWithText("Notes in Inbox").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText("Sent").assertIsSelected()
+        ui.onNodeWithText("Notes in Sent").assertIsDisplayed()
+        store.save(emptyList())
+    }
+
+    @Test
     fun preloadedFoldersRestoreScrollAndPreviewsWithoutWaitingForTheServer() {
         val store = AccountStore(app, "preload-test")
         val account = Account(Provider.Fastmail, "preload@example.org", "preload", "fake")

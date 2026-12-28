@@ -195,7 +195,25 @@ internal constructor(
         }
     }
 
-    var query by mutableStateOf("")
+    private var searchText by mutableStateOf("")
+    var query: String
+        get() = searchText
+        set(value) {
+            searchText = value
+            if (value.isBlank()) searchFilter = null
+        }
+
+    internal var searchFilter by mutableStateOf<Folder?>(null)
+        private set
+
+    internal val search
+        get() = MailSearch(query.trim(), selected, searchFilter)
+
+    internal fun filterSearch(target: Folder) {
+        searchFilter = target.takeUnless { it == searchFilter }
+    }
+
+    private fun searchState(target: Folder) = standard[target] ?: current
 
     private var hits by mutableStateOf<List<Letter>?>(null)
 
@@ -223,17 +241,9 @@ internal constructor(
     private var revision by mutableIntStateOf(0)
 
     private fun candidates(): List<Letter> {
-        val term = query.trim()
-        return if (term.isEmpty()) rows
-        else
-            (rows.filter { it.matches(term) } +
-                    hits.orEmpty().filter {
-                        it.folder == folder &&
-                            it.matches(term) &&
-                            (selected == null || selected == it.owner)
-                    })
-                .distinctBy { it.key }
-                .sortedWith(newestFirst)
+        if (query.isBlank()) return rows
+        val scope = search
+        return scope.matches(scope.folders.flatMap { searchState(it).rows }, hits.orEmpty())
     }
 
     internal fun mailboxRows(exiting: Set<String>): List<Conversation> {
@@ -241,7 +251,10 @@ internal constructor(
         fun visible(letter: Letter) = letter.key !in client.moving || letter.key in exiting
         val seeds = candidates().filter(::visible)
         if (!threaded) return seeds.map { Conversation(it, listOf(it)) }
-        return conversations(seeds, (rows + current.related + searchRelated).filter(::visible))
+        val context =
+            if (query.isBlank()) rows + current.related
+            else search.folders.flatMap { searchState(it).rows } + searchRelated
+        return conversations(seeds, context.filter(::visible))
     }
 
     internal fun cachedPreview(letter: Letter): String? =
@@ -269,12 +282,14 @@ internal constructor(
     init {
         viewModelScope.launch {
             snapshotFlow {
-                    val search = query.isNotBlank()
+                    val scope = search.takeIf { it.term.isNotEmpty() }
                     val seeds =
-                        if (!threaded) emptyList() else if (search) candidates() else current.rows
-                    Triple(current, revision to search, seeds)
+                        if (!threaded) emptyList()
+                        else if (scope != null) candidates() else current.rows
+                    Triple(current, revision to scope, seeds)
                 }
                 .collectLatest { (state, mode, seeds) ->
+                    searchRelated = emptyList()
                     val found =
                         try {
                             client.relatedMessages(seeds)
@@ -283,7 +298,7 @@ internal constructor(
                         } catch (_: Exception) {
                             emptyList()
                         }
-                    if (mode.second) searchRelated = found else state.related = found
+                    if (mode.second != null) searchRelated = found else state.related = found
                 }
         }
         viewModelScope.launch {
@@ -315,17 +330,21 @@ internal constructor(
             }
         }
         viewModelScope.launch {
-            snapshotFlow { Triple(query.trim(), folder, selected) }
-                .collectLatest { (term, target, owner) ->
+            snapshotFlow { search }
+                .collectLatest { scope ->
                     hits = null
-                    searchRelated = emptyList()
-                    if (term.isNotEmpty()) {
+                    if (scope.term.isNotEmpty()) {
                         delay(200)
                         hits =
                             accounts
-                                .filter { owner == null || owner == it.key }
-                                .flatMap {
-                                    client.cached(it.key, target, search = term)?.letters.orEmpty()
+                                .filter { scope.owner == null || scope.owner == it.key }
+                                .flatMap { account ->
+                                    scope.folders.flatMap { target ->
+                                        client
+                                            .cached(account.key, target, search = scope.term)
+                                            ?.letters
+                                            .orEmpty()
+                                    }
                                 }
                     }
                 }
@@ -473,7 +492,11 @@ internal constructor(
 
     fun refreshCurrentFolder(onLoaded: () -> Unit) =
         work(isRefresh = true) {
-            refreshPage()
+            val targets = if (query.isBlank()) listOf(folder) else search.folders
+            for (target in targets) {
+                val state = searchState(target)
+                refreshPage(target = target) { key, page -> state.put(key, page) }
+            }
             client.scheduleDownload()
             onLoaded()
         }

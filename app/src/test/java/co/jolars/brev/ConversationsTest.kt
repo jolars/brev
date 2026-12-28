@@ -138,6 +138,32 @@ class ConversationsTest {
     }
 
     @Test
+    fun searchCombinesInboxAndArchiveWithoutDuplicatingAllMailCopies() {
+        val inbox = letter(1, "original")
+        val archived = letter(1, "archived").copy(folder = Folder.Archive)
+        val duplicate = inbox.copy(folder = Folder.Archive, uid = 2)
+        val other = duplicate.copy(owner = "work@example.org")
+        val sent = inbox.copy(folder = Folder.Sent)
+        val trash = inbox.copy(folder = Folder.Trash)
+        val custom = inbox.copy(folder = Folder.valueOf("imap:Trips"))
+        val disk = listOf(inbox, archived, duplicate, other, sent, trash, custom)
+        val scope = MailSearch("MEET", null, null)
+        assertEquals(listOf(Folder.Inbox, Folder.Archive), scope.folders)
+        assertEquals(setOf(inbox, archived, other), scope.matches(listOf(inbox), disk).toSet())
+        assertEquals(
+            setOf(inbox, archived),
+            scope.copy(owner = inbox.owner).matches(emptyList(), disk).toSet(),
+        )
+        for (folder in Folder.entries + custom.folder) {
+            assertEquals(
+                disk.filter { it.folder == folder }.toSet(),
+                scope.copy(filter = folder).matches(emptyList(), disk).toSet(),
+            )
+        }
+        assertTrue(scope.copy(term = "absent").matches(disk, disk).isEmpty())
+    }
+
+    @Test
     fun searchKeepsContextButDoesNotReturnUnmatchedThreadsOrDuplicateCopies() {
         val match = letter(1, "original")
         val sent = letter(4, "reply", "original").copy(folder = Folder.Sent)
