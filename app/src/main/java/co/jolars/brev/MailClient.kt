@@ -48,6 +48,7 @@ internal class MailClient(
     private val cancelling = mutableSetOf<String>()
     val results = MutableSharedFlow<MoveResult>()
     val updates = MutableSharedFlow<Pair<String, Folder>>()
+    val bodyUpdates = MutableSharedFlow<Set<String>>()
 
     private suspend fun <T> onDisk(action: MailCache.() -> T) = disk.withLock {
         withContext(Dispatchers.IO) { cache.action() }
@@ -506,6 +507,7 @@ internal class MailClient(
                         .put("uids", JSONArray(keep.map { it.uid }))
                 val texts = request(accounts.first { it.key == key }, payload)
                 onDisk { saveBodies(key, folder, validity, keep, texts, settings.bodies(key)) }
+                bodyUpdates.emit(keep.mapTo(hashSetOf()) { "$key/$folder/$validity/${it.uid}" })
             }
         }
     }

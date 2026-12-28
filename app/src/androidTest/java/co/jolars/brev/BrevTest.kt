@@ -21,8 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -198,6 +201,48 @@ class BrevTest {
         ui.onNodeWithText("Show images").assertIsDisplayed()
         ui.runOnIdle { key.value = "first" }
         waitBlocked()
+    }
+
+    @Test
+    fun unreadMessageUsesThreeLinesWithRegularPreview() {
+        val store = AccountStore(app, "row-preview-test")
+        val account = Account(Provider.Fastmail, "preview@example.org", "preview", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.saveFetch(FetchSettings(retention = Retention.All))
+        val subject = "Quarterly review ".repeat(12).trim()
+        val now = java.time.ZonedDateTime.now()
+        val date = now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        val page =
+            JSONObject(
+                """{"before":0,"messages":[{"uid":1,"validity":2,"date":${now.toEpochSecond()},"name":"Ada","subject":"$subject","seen":false}]}"""
+            )
+        store.cache.put(account.key, Folder.Inbox, page)
+        val letter = Page.parse(account.key, Folder.Inbox, page).letters.single()
+        store.cache.body(letter, Retention.All, MessageBody("First line\n   second line"))
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                check(request.getString("op") == "list")
+                page
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        val preview = "First line second line"
+        ui.waitUntil(5000) { ui.onAllNodesWithText(preview).fetchSemanticsNodes().isNotEmpty() }
+        fun checkLine(text: String, weight: FontWeight): Float {
+            val node = ui.onNodeWithText(text, useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(1, layout.lineCount)
+            assertEquals(weight, layout.layoutInput.style.fontWeight)
+            return node.fetchSemanticsNode().boundsInRoot.top
+        }
+        val titleTop = checkLine(subject, FontWeight.Bold)
+        assertTrue(checkLine("Ada", FontWeight.Bold) < titleTop)
+        assertTrue(checkLine(date, FontWeight.Bold) < titleTop)
+        assertTrue(checkLine(preview, FontWeight.Normal) > titleTop)
+        store.save(emptyList())
     }
 
     @Test

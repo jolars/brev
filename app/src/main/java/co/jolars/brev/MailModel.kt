@@ -224,7 +224,11 @@ internal constructor(
         return conversations(seeds, (rows + related).filter(::visible))
     }
 
-    internal suspend fun preview(letter: Letter) = client.preview(letter)
+    internal fun previews(letter: Letter) =
+        client.bodyUpdates
+            .onSubscription { emit(setOf(letter.key)) }
+            .filter { letter.key in it }
+            .map { client.preview(letter) }
 
     init {
         viewModelScope.launch {

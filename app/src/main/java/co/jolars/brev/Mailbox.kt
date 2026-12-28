@@ -391,29 +391,32 @@ fun Inbox(
                                             date(latest.time),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 13.sp,
+                                            fontWeight = weight,
                                         )
                                     }
                                     Text(
                                         latest.title,
                                         Modifier.padding(top = 3.dp),
-                                        maxLines = if (conversation.messages.size > 1) 1 else 2,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         lineHeight = 21.sp,
                                         fontWeight = weight,
                                     )
-                                    if (conversation.messages.size > 1) {
+                                    key(latest.key) {
                                         val preview by
-                                            produceState<String?>(null, latest.key) {
-                                                value = model.preview(latest)
+                                            produceState<String?>(null) {
+                                                model.previews(latest).collect { value = it }
                                             }
-                                        if (!preview.isNullOrBlank())
-                                            Text(
-                                                preview.orEmpty(),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                fontSize = 14.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        // Reserve the third line while the cached body loads.
+                                        Text(
+                                            preview.orEmpty(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }
