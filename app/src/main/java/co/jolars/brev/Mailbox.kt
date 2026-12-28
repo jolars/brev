@@ -428,7 +428,7 @@ fun Inbox(
                                     )
                                     key(latest.key) {
                                         val preview by
-                                            produceState<String?>(null) {
+                                            produceState(model.cachedPreview(latest)) {
                                                 model.previews(latest).collect { value = it }
                                             }
                                         // Reserve the third line while the cached body loads.

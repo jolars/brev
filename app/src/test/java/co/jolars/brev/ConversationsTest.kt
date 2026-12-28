@@ -38,6 +38,49 @@ class ConversationsTest {
         )
 
     @Test
+    fun folderSharesGroupedRowsAndKeepsAccountCursorsSeparate() {
+        val state = FolderState()
+        val root = letter(1, "original")
+        val reply = letter(2, "reply", "original").copy(seen = false)
+        val work = root.copy(owner = "work@example.org")
+        assertFalse(state.loaded(null))
+        state.put(root.owner, Page(listOf(reply, root), 12))
+        state.put(work.owner, Page(listOf(work), 0))
+        val unified = state.list(null, true)
+        assertEquals(2, unified.size)
+        assertSame(unified.first(), state.list(root.owner, true).single())
+        assertEquals(listOf(reply, root), state.list(root.owner, false).map { it.anchor })
+        assertEquals(listOf(work), state.list(work.owner, true).map { it.anchor })
+        assertTrue(state.more(null))
+        assertFalse(state.more(work.owner))
+        state.put(work.owner, Page(listOf(work.copy()), 0))
+        assertSame(unified, state.list(null, true))
+        state.update(root.owner) { letters -> letters.map { it.copy(seen = true) } }
+        assertFalse(state.list(null, true).first().unread)
+        state.update(root.owner) { emptyList() }
+        assertTrue(state.loaded(root.owner))
+        assertTrue(state.list(root.owner, true).isEmpty())
+        assertEquals(work, state.list(null, true).single().anchor)
+    }
+
+    @Test
+    fun folderKeepsScrolledHistoryOnRefreshAndDropsItOnUidReset() {
+        val state = FolderState()
+        val latest = letter(3, "new")
+        val older = letter(2, "older")
+        val key = latest.owner
+        state.put(key, Page(listOf(latest), 5))
+        state.put(key, Page(listOf(latest, older), 2), append = true)
+        state.put(key, Page(listOf(latest), 5), preserveHistory = true)
+        assertEquals(listOf(latest, older), state.rows)
+        assertEquals(2, state.cursor(key))
+        val changed = latest.copy(validity = 9)
+        state.put(key, Page(listOf(changed), 5), preserveHistory = true)
+        assertEquals(listOf(changed), state.rows)
+        assertEquals(5, state.cursor(key))
+    }
+
+    @Test
     fun tiedMailKeepsItsPositionAsAccountsRefreshInEitherOrder() {
         val read = letter(9, "same")
         val unread = read.copy(owner = "work@example.org", seen = false)

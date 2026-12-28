@@ -802,6 +802,60 @@ class BrevTest {
     }
 
     @Test
+    fun preloadedFoldersRestoreScrollAndPreviewsWithoutWaitingForTheServer() {
+        val store = AccountStore(app, "preload-test")
+        val account = Account(Provider.Fastmail, "preload@example.org", "preload", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.saveFetch(FetchSettings(retention = Retention.All))
+        val headers =
+            (1..35).joinToString(",") { uid ->
+                """{"uid":$uid,"validity":2,"date":$uid,"subject":"Row $uid","seen":true}"""
+            }
+        store.cache.put(
+            account.key,
+            Folder.Inbox,
+            JSONObject("""{"before":0,"messages":[$headers]}"""),
+        )
+        val archive =
+            JSONObject(
+                """{"before":0,"messages":[{"uid":1,"validity":3,"date":1,"subject":"Archived mail","seen":true}]}"""
+            )
+        store.cache.put(account.key, Folder.Archive, archive)
+        val saved = Page.parse(account.key, Folder.Archive, archive).letters.single()
+        store.cache.body(saved, Retention.All, MessageBody("Saved preview"))
+        val release = java.util.concurrent.CountDownLatch(1)
+        val requests = CopyOnWriteArrayList<String>()
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                requests.add(request.getString("folder"))
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                throw MailFailure("Offline")
+            }
+        }
+        ui.setContent { MaterialTheme { Brev(model) } }
+        try {
+            ui.waitUntil(5000) {
+                ui.runOnUiThread { !model.busy && model.cachedPreview(saved) == "Saved preview" }
+            }
+            assertFalse("Archive" in requests)
+            ui.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
+            val top = ui.onNodeWithText("Row 20").fetchSemanticsNode().boundsInRoot.top
+            ui.runOnIdle {
+                model.refresh(target = Folder.Archive)
+                assertEquals(saved, model.mailboxRows(emptySet()).single().anchor)
+                assertNull(model.folderLoad)
+            }
+            ui.onNodeWithText("Saved preview").assertIsDisplayed()
+            ui.onNodeWithText("Inbox").performClick()
+            assertEquals(top, ui.onNodeWithText("Row 20").fetchSemanticsNode().boundsInRoot.top, 1f)
+        } finally {
+            release.countDown()
+            store.save(emptyList())
+        }
+    }
+
+    @Test
     fun folderSwitchKeepsRowsUntilReadyAndLatestTapWins() {
         val store = AccountStore(app, "switch-test")
         val account = Account(Provider.Fastmail, "switch@example.org", "switch", "fake")
@@ -841,8 +895,8 @@ class BrevTest {
         ui.runOnIdle {
             model.refresh(target = Folder.Inbox)
             assertFalse(model.busy)
-            assertEquals(Folder.Archive, model.folder)
-            assertEquals("From Archive", model.mailboxRows(emptySet()).single().anchor.subject)
+            assertEquals(Folder.Inbox, model.folder)
+            assertEquals("From Inbox", model.mailboxRows(emptySet()).single().anchor.subject)
         }
         ui.waitUntil(5000) { model.folder == Folder.Inbox }
         ui.onNodeWithText("From Inbox").assertIsDisplayed()

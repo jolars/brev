@@ -98,7 +98,10 @@ internal constructor(
     val fetchSettings
         get() = client.settings
 
-    fun setFetchSettings(value: FetchSettings) = work { client.configure(value) }
+    fun setFetchSettings(value: FetchSettings) = work {
+        client.configure(value)
+        previews.clear()
+    }
 
     internal suspend fun recentRecipients(owner: String) =
         listOf(Folder.Sent, Folder.Inbox, Folder.Archive)
@@ -112,11 +115,26 @@ internal constructor(
     var folder by mutableStateOf(Folder.Inbox)
         private set
 
-    private var rows by mutableStateOf(emptyList<Letter>())
+    private var standard = Folder.entries.associateWith { FolderState() }
+    private var current by mutableStateOf(standard.getValue(Folder.Inbox))
+    private var preload: Job? = null
+    private val refreshingPages = mutableSetOf<Pair<String, Folder>>()
+    private val folderStates
+        get() = if (folder.custom) standard.values + current else standard.values
 
-    private var older by mutableStateOf(emptyMap<String, Int>())
+    private val previews =
+        object : LinkedHashMap<String, String>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) =
+                size > 256
+        }
+    private val rows
+        get() =
+            current.rows.let { all ->
+                selected?.let { owner -> all.filter { it.owner == owner } } ?: all
+            }
+
     val more
-        get() = older.values.any { it > 0 }
+        get() = current.more(selected)
 
     var busy by mutableStateOf(false)
         private set
@@ -201,7 +219,7 @@ internal constructor(
         threaded = enabled
     }
 
-    private var related by mutableStateOf(emptyList<Letter>())
+    private var searchRelated by mutableStateOf(emptyList<Letter>())
     private var revision by mutableIntStateOf(0)
 
     private fun candidates(): List<Letter> {
@@ -219,23 +237,45 @@ internal constructor(
     }
 
     internal fun mailboxRows(exiting: Set<String>): List<Conversation> {
+        if (query.isBlank() && client.moving.isEmpty()) return current.list(selected, threaded)
         fun visible(letter: Letter) = letter.key !in client.moving || letter.key in exiting
         val seeds = candidates().filter(::visible)
         if (!threaded) return seeds.map { Conversation(it, listOf(it)) }
-        return conversations(seeds, (rows + related).filter(::visible))
+        return conversations(seeds, (rows + current.related + searchRelated).filter(::visible))
+    }
+
+    internal fun cachedPreview(letter: Letter): String? =
+        if (fetchSettings.bodies(letter.owner).includes(letter.time / 1000)) previews[letter.key]
+        else null
+
+    private suspend fun preview(letter: Letter): String? {
+        if (!fetchSettings.bodies(letter.owner).includes(letter.time / 1000)) return null
+        previews[letter.key]?.let {
+            return it
+        }
+        val cache = standard
+        val text = client.preview(letter) ?: return null
+        if (standard === cache && fetchSettings.bodies(letter.owner).includes(letter.time / 1000))
+            previews[letter.key] = text
+        return text
     }
 
     internal fun previews(letter: Letter) =
         client.bodyUpdates
             .onSubscription { emit(setOf(letter.key)) }
             .filter { letter.key in it }
-            .map { client.preview(letter) }
+            .map { preview(letter) }
 
     init {
         viewModelScope.launch {
-            snapshotFlow { revision to if (threaded) candidates() else emptyList() }
-                .collectLatest { (_, seeds) ->
-                    related =
+            snapshotFlow {
+                    val search = query.isNotBlank()
+                    val seeds =
+                        if (!threaded) emptyList() else if (search) candidates() else current.rows
+                    Triple(current, revision to search, seeds)
+                }
+                .collectLatest { (state, mode, seeds) ->
+                    val found =
                         try {
                             client.relatedMessages(seeds)
                         } catch (e: CancellationException) {
@@ -243,14 +283,20 @@ internal constructor(
                         } catch (_: Exception) {
                             emptyList()
                         }
+                    if (mode.second) searchRelated = found else state.related = found
                 }
         }
         viewModelScope.launch {
             client.results.collect { (move, error) ->
                 if (error != null) showNotice(error)
                 else {
-                    related = related.filterNot { it.key == move.key }
-                    rows = rows.filterNot { it.key == move.key }
+                    for (state in folderStates) {
+                        state.update(move.owner) { letters ->
+                            letters.filterNot { it.key == move.key }
+                        }
+                    }
+                    searchRelated = searchRelated.filterNot { it.key == move.key }
+                    previews.remove(move.key)
                     hits = hits?.filterNot { it.key == move.key }
                     if (
                         folder == move.destination && (selected == null || selected == move.owner)
@@ -272,6 +318,7 @@ internal constructor(
             snapshotFlow { Triple(query.trim(), folder, selected) }
                 .collectLatest { (term, target, owner) ->
                     hits = null
+                    searchRelated = emptyList()
                     if (term.isNotEmpty()) {
                         delay(200)
                         hits =
@@ -291,11 +338,15 @@ internal constructor(
                     revision++
                 launch {
                     snapshotFlow { busy }.first { !it }
-                    if (target != folder || (selected != null && selected != key)) return@launch
+                    val state =
+                        standard[target]
+                            ?: current.takeIf { folder == target && selected == key }
+                            ?: return@launch
+                    if (!state.loaded(key) && target != folder) return@launch
+                    // A read change or move can finish while the disk read is suspended.
+                    val before = state.page(key)
                     val page = client.cached(key, target) ?: return@launch
-                    if (!busy && folder == target && (selected == null || selected == key)) {
-                        applyPages(mapOf(key to page.withHistory(rows, older[key] ?: page.before)))
-                    }
+                    if (state.page(key) === before) state.put(key, page, preserveHistory = true)
                 }
             }
         }
@@ -315,7 +366,35 @@ internal constructor(
         client.load()
         accountsLoaded = true
         scheduleFetches()
-        if (accounts.isNotEmpty()) showFolder()
+        if (accounts.isNotEmpty()) {
+            showFolder()
+            preloadFolders()
+        }
+    }
+
+    private fun resetFolders() {
+        preload?.cancel()
+        standard = Folder.entries.associateWith { FolderState() }
+        current = standard.getValue(Folder.Inbox)
+        previews.clear()
+        hits = null
+        searchRelated = emptyList()
+    }
+
+    private fun preloadFolders() {
+        preload?.cancel()
+        preload = viewModelScope.launch {
+            for ((target, state) in standard) for (account in accounts) {
+                val owner = account.key
+                if (state.loaded(owner)) continue
+                val page = client.cached(owner, target) ?: continue
+                if (!state.loaded(owner)) state.put(owner, page)
+            }
+            for (state in standard.values) {
+                val first = withContext(Dispatchers.Default) { state.list(null, threaded).take(12) }
+                for (row in first) preview(row.latest)
+            }
+        }
     }
 
     override fun onCleared() {
@@ -372,8 +451,9 @@ internal constructor(
         scheduleFetches()
         selected = account.key
         folder = Folder.Inbox
-        rows = first.letters.sortedWith(newestFirst)
-        older = mapOf(account.key to first.before)
+        resetFolders()
+        current.put(account.key, first)
+        preloadFolders()
         query = ""
         adding = false
     }
@@ -384,9 +464,11 @@ internal constructor(
         selected = null
         folder = Folder.Inbox
         query = ""
-        rows = emptyList()
-        older = emptyMap()
-        if (accounts.isNotEmpty()) showFolder()
+        resetFolders()
+        if (accounts.isNotEmpty()) {
+            showFolder()
+            preloadFolders()
+        }
     }
 
     fun refreshCurrentFolder(onLoaded: () -> Unit) =
@@ -423,28 +505,36 @@ internal constructor(
     }
 
     private suspend fun showFolder(owner: String? = selected, target: Folder = folder) {
-        // Publish the folder, search state and first rows together, even on a cache miss.
-        fun publish(pages: Map<String, Page>) {
+        val state =
+            standard[target]
+                ?: if (folder == target && selected == owner) current else FolderState()
+        fun display() {
             if (selected != owner || folder != target) {
                 query = ""
                 hits = null
-                related = emptyList()
+                searchRelated = emptyList()
                 selected = owner
                 folder = target
-                applyPages(pages, replace = true)
-            } else applyPages(pages)
+                current = state
+            }
         }
         val active = accounts.filter { owner == null || owner == it.key }
-        val cached =
-            active
-                .mapNotNull { account ->
-                    client.cached(account.key, target)?.let { account.key to it }
-                }
-                .toMap()
-        if (cached.isEmpty()) refreshPage(owner = owner, target = target, publish = ::publish)
+        if (!state.loaded(owner)) {
+            for (account in active) {
+                val page = client.cached(account.key, target) ?: continue
+                if (!state.loaded(account.key)) state.put(account.key, page)
+            }
+        }
+        if (!state.loaded(owner))
+            refreshPage(owner = owner, target = target) { key, page ->
+                state.put(key, page)
+                display()
+            }
         else {
-            publish(cached)
+            display()
             active.forEach { account ->
+                val request = account.key to target
+                if (!refreshingPages.add(request)) return@forEach
                 viewModelScope.launch {
                     try {
                         client.page(account.key, target, 0, notify = true)
@@ -452,6 +542,8 @@ internal constructor(
                         throw e
                     } catch (_: Exception) {
                         /* Keep the local copy available offline. */
+                    } finally {
+                        refreshingPages.remove(request)
                     }
                 }
             }
@@ -462,14 +554,16 @@ internal constructor(
         loadMore: Boolean = false,
         owner: String? = selected,
         target: Folder = folder,
-        publish: (Map<String, Page>) -> Unit = { applyPages(it, loadMore) },
+        publish: (String, Page) -> Unit = { key, page ->
+            current.put(key, page, append = loadMore)
+        },
     ) = coroutineScope {
         accounts
             .filter { owner == null || owner == it.key }
             .forEach { account ->
                 launch {
                     val key = account.key
-                    val cursor = if (loadMore) older[key] ?: 0 else 0
+                    val cursor = if (loadMore) current.cursor(key) else 0
                     if (loadMore && cursor == 0) return@launch
                     try {
                         val page =
@@ -486,30 +580,12 @@ internal constructor(
                                     saved
                                 else fresh
                             }
-                        publish(mapOf(key to page))
+                        publish(key, page)
                     } catch (e: MailFailure) {
                         showNotice("${account.address} · ${e.message}")
                     }
                 }
             }
-    }
-
-    private fun applyPages(
-        results: Map<String, Page>,
-        loadMore: Boolean = false,
-        replace: Boolean = false,
-    ) {
-        val previous =
-            when {
-                replace -> emptyList()
-                loadMore -> rows
-                else -> rows.filterNot { it.owner in results }
-            }
-        rows =
-            (previous + results.values.flatMap { it.letters })
-                .distinctBy { it.key }
-                .sortedWith(newestFirst)
-        older = (if (replace) emptyMap() else older) + results.mapValues { it.value.before }
     }
 
     internal fun open(conversation: Conversation) = work {
@@ -604,9 +680,9 @@ internal constructor(
         client.call(first.owner, request)
         val keys = batch.mapTo(hashSetOf()) { it.key }
         fun List<Letter>.updated() = map { if (it.key in keys) it.copy(seen = seen) else it }
-        rows = rows.updated()
+        for (state in folderStates) state.update(first.owner) { it.updated() }
         hits = hits?.updated()
-        related = related.updated()
+        searchRelated = searchRelated.updated()
         reader?.let { it.messages = it.messages.updated() }
     }
 

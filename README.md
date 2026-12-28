@@ -14,9 +14,10 @@ Open **Mailboxes** from the top left and expand an account to see its folders.
 Choose **All accounts** to return to the combined view. Brev loads additional
 IMAP folders when you open them and saves the pages you browse for offline use.
 
-Brev shows saved mail as soon as you open a folder. Pull down to refresh. Search
-covers the sender, subject, and account of messages saved for the current
-folder.
+Brev keeps recent mail and previews ready for Inbox, Archive, Sent, and Trash.
+Each folder remembers your scroll position separately for each account and the
+combined view. Pull down to refresh. Search covers the sender, subject, and
+account of messages saved for the current folder.
 
 **Conversation view** groups replies within each account using the messages'
 reply headers. Open a conversation to read it in chronological order, including

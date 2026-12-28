@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -194,7 +195,7 @@ internal fun Brev(model: MailModel) {
     val draft = model.draft
     val density = LocalDensity.current
     var inset by remember { mutableStateOf(0.dp) }
-    val listState = key(model.folder, model.selected, model.query) { rememberLazyListState() }
+    val positions = key(model.accounts.map { it.key }) { rememberSaveableStateHolder() }
     var selection by
         rememberSaveable(model.folder.name, model.selected, model.query) {
             mutableStateOf(emptySet<String>())
@@ -255,15 +256,20 @@ internal fun Brev(model: MailModel) {
                         message != null -> Reader(model, message, inset)
                         settingsOpen -> Settings(model, inset) { settingsOpen = false }
                         else ->
-                            Inbox(
-                                model,
-                                listState,
-                                openDrawer,
-                                inset,
-                                selection,
-                                { selection = it },
+                            positions.SaveableStateProvider(
+                                "${model.folder.name}:${model.selected.orEmpty()}"
                             ) {
-                                settingsOpen = true
+                                val listState = key(model.query) { rememberLazyListState() }
+                                Inbox(
+                                    model,
+                                    listState,
+                                    openDrawer,
+                                    inset,
+                                    selection,
+                                    { selection = it },
+                                ) {
+                                    settingsOpen = true
+                                }
                             }
                     }
                 }
