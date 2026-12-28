@@ -73,6 +73,12 @@ class BrevTest {
             ui.onAllNodesWithTag("message-divider").onFirst().fetchSemanticsNode().boundsInRoot
         assertEquals(row.left, divider.left, 0f)
         assertEquals(row.right, divider.right, 0f)
+        val inbox = ui.onNodeWithText("Inbox").getUnclippedBoundsInRoot()
+        val trash = ui.onNodeWithText("Trash").getUnclippedBoundsInRoot()
+        val mailbox = ui.onNodeWithText("two@example.org Inbox").getUnclippedBoundsInRoot()
+        if (trash.right - inbox.left + 36.dp <= mailbox.right - mailbox.left) {
+            assertEquals((inbox.left - mailbox.left).value, (mailbox.right - trash.right).value, 1f)
+        }
         ui.onNodeWithText("two@example.org").assertDoesNotExist()
         ui.onNodeWithContentDescription("Mailboxes").performClick()
         ui.onNodeWithText("two@example.org").performClick()

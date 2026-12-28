@@ -279,7 +279,8 @@ fun Inbox(
                     }
                 }
             Row(
-                Modifier.horizontalScroll(key(model.folder.custom) { rememberScrollState() })
+                Modifier.align(Alignment.CenterHorizontally)
+                    .horizontalScroll(key(model.folder.custom) { rememberScrollState() })
                     .padding(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
