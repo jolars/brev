@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.0](https://github.com/jolars/brev/compare/v0.12.1...v0.13.0) (2026-12-28)
+
+### Features
+
+- add optional fuzzy matching for local mail searches ([`014defa`](https://github.com/jolars/brev/commit/014defae3a3157d8401f395d38ec49599926b72c))
+- support sender, subject and unread search operators ([`24d0e06`](https://github.com/jolars/brev/commit/24d0e06798d6285a7002b54d4799232398056f21))
+- search Inbox and Archive together with folder filters ([`62562dd`](https://github.com/jolars/brev/commit/62562dd5bf6a8c66feb92543c2c013540c1c01fe))
+- show an unread dot beside the message date ([`15777af`](https://github.com/jolars/brev/commit/15777afb2c1968e9e0ebe990dbdfb24e70c8ec61))
+
 ## [0.12.1](https://github.com/jolars/brev/compare/v0.12.0...v0.12.1) (2026-12-28)
 
 ### Bug Fixes
