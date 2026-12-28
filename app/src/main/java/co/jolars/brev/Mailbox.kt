@@ -416,11 +416,13 @@ fun Inbox(
                                             fontWeight = weight,
                                         )
                                     }
+                                    val detailSize = 14.sp
                                     Text(
                                         latest.title,
-                                        Modifier.padding(top = 3.dp),
+                                        Modifier.padding(top = 2.dp),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        fontSize = detailSize,
                                         lineHeight = 21.sp,
                                         fontWeight = weight,
                                     )
@@ -434,7 +436,7 @@ fun Inbox(
                                             preview.orEmpty(),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            fontSize = 14.sp,
+                                            fontSize = detailSize,
                                             lineHeight = 20.sp,
                                             fontWeight = FontWeight.Normal,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -274,6 +275,8 @@ class BrevTest {
             val layout = layouts.single()
             assertEquals(1, layout.lineCount)
             assertEquals(weight, layout.layoutInput.style.fontWeight)
+            if (text == subject || text == preview)
+                assertEquals(14.sp, layout.layoutInput.style.fontSize)
             return node.fetchSemanticsNode().boundsInRoot.top
         }
         val titleTop = checkLine(subject, FontWeight.Bold)
