@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/jolars/brev/compare/v0.11.0...v0.12.0) (2026-12-28)
+
+### Features
+
+- open email links and Android compose requests in Brev ([`9d83f75`](https://github.com/jolars/brev/commit/9d83f75808b8eb0473bfdea4fd8305d0ef9a1c39))
+- color sender initials consistently and soften message dividers ([`ac28d8a`](https://github.com/jolars/brev/commit/ac28d8abe3ad63f842aeac59a0f4714abfe378f1))
+- show a one-line subject and regular-weight preview in every mail row ([`1ff4869`](https://github.com/jolars/brev/commit/1ff48697ce211512c72d643de27e633937ea1b83))
+
+### Bug Fixes
+
+- center folder shortcuts above the message list ([`0ea6eff`](https://github.com/jolars/brev/commit/0ea6eff2ed1ee5ece7440982870cb3127b414b89))
+- keep conversation headers steady and separate messages with one divider ([`5c972e9`](https://github.com/jolars/brev/commit/5c972e9eb863c55b8f7dab4ae348424807e7d7fe))
+
 ## [0.11.0](https://github.com/jolars/brev/compare/v0.10.2...v0.11.0) (2026-12-27)
 
 ### Features
