@@ -230,12 +230,10 @@ internal class MailCache(
         val dir = current(key, folder) ?: return null
         val files = blocks(dir)
         val letters = mutableListOf<Letter>()
+        val accepts = searchPredicate(search)
         for (index in offset until files.size) {
             val data = JSONObject().put("messages", JSONArray(rows(files[index]))).put("before", 0)
-            letters +=
-                Page.parse(key, folder, data).letters.filter {
-                    search.isBlank() || it.matches(search)
-                }
+            letters += Page.parse(key, folder, data).letters.filter(accepts)
             // Negative cursors refer to local blocks, positive ones to IMAP sequence numbers.
             if (search.isBlank() && letters.size >= 40 && index + 1 < files.size)
                 return Page(letters, -(index + 1))

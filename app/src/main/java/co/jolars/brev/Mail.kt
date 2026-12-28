@@ -159,15 +159,44 @@ data class Letter(
         listOf(name, address, subject, owner).any { it.contains(query, true) }
 }
 
+private val searchOperator =
+    Regex(
+        """(?<!\S)(?:(from|subject):("[^"]+"|[^\s"]+)|is:unread)(?=\s|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+internal fun searchPredicate(query: String): (Letter) -> Boolean {
+    val conditions = mutableListOf<(Letter) -> Boolean>()
+    fun literal(text: String) {
+        val phrase = text.trim()
+        if (phrase.isNotEmpty()) conditions.add { it.matches(phrase) }
+    }
+    var start = 0
+    for (match in searchOperator.findAll(query)) {
+        literal(query.substring(start, match.range.first))
+        val value = match.groupValues[2].removeSurrounding("\"")
+        when (match.groupValues[1].lowercase()) {
+            "from" ->
+                conditions.add { it.name.contains(value, true) || it.address.contains(value, true) }
+            "subject" -> conditions.add { it.subject.contains(value, true) }
+            else -> conditions.add { !it.seen }
+        }
+        start = match.range.last + 1
+    }
+    literal(query.substring(start))
+    return { letter -> conditions.all { it(letter) } }
+}
+
 internal data class MailSearch(val term: String, val owner: String?, val filter: Folder?) {
     val folders = filter?.let { listOf(it) } ?: listOf(Folder.Inbox, Folder.Archive)
 
     fun matches(memory: List<Letter>, disk: List<Letter>): List<Letter> {
+        val accepts = searchPredicate(term)
         val matches =
             (memory + disk)
                 .distinctBy { it.key }
                 .filter {
-                    it.folder in folders && (owner == null || it.owner == owner) && it.matches(term)
+                    it.folder in folders && (owner == null || it.owner == owner) && accepts(it)
                 }
         // All Mail can include a second copy of the same inbox message.
         val inboxIds =

@@ -80,7 +80,13 @@ class MailCacheTest {
                 .map { it.uid }
                 .toSet(),
         )
+        fun unread() =
+            cache()
+                .local("a", Folder.Inbox, search = """subject:"Letter 601" is:unread""")!!
+                .letters
+        assertTrue(unread().isEmpty())
         store.change("a", update.put("seen", false))
+        assertEquals(601L, unread().single().uid)
         assertTrue(cache().local("a", Folder.Inbox, search = "Letter")!!.letters.none { it.seen })
     }
 

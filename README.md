@@ -23,6 +23,11 @@ and **Archive** together. It respects the account you selected. Tap a folder
 button to search just that folder. Tap it again to return to Inbox and Archive,
 or clear the search to return to the folder you were browsing.
 
+Use `from:` for a sender's name or email address, `subject:` for the subject,
+and `is:unread` for unread mail. Combine filters to require every condition. For
+example, `from:ada subject:"team meeting" is:unread` finds unread messages from
+Ada with “team meeting” in the subject.
+
 **Conversation view** groups replies within each account using the messages'
 reply headers. Open a conversation to read it in chronological order, including
 synced replies from Sent. The newest message and unread messages open expanded.

@@ -138,6 +138,24 @@ class ConversationsTest {
     }
 
     @Test
+    fun searchOperatorsApplyToTheSameMessageAndRespectFields() {
+        val mail =
+            letter(1, "original")
+                .copy(name = "Ada Lovelace", subject = "Team meeting", seen = false)
+        val query =
+            MailSearch("""from:"ADA LOVELACE" subject:"team meeting" IS:UNREAD""", null, null)
+        val read = mail.copy(uid = 2, seen = true)
+        val other = mail.copy(uid = 3, name = "Grace")
+        assertEquals(listOf(mail), query.matches(listOf(read, other), listOf(mail)))
+        assertTrue(searchPredicate("meeting FROM:ada@example.org is:unread")(mail))
+        assertFalse(searchPredicate("from:meeting")(mail))
+        assertFalse(searchPredicate("subject:ada")(mail))
+        assertFalse(searchPredicate("from:me@example.org")(mail))
+        assertFalse(searchPredicate("team meet up")(mail))
+        assertTrue(searchPredicate("issue:42")(mail.copy(subject = "Issue:42")))
+    }
+
+    @Test
     fun searchCombinesInboxAndArchiveWithoutDuplicatingAllMailCopies() {
         val inbox = letter(1, "original")
         val archived = letter(1, "archived").copy(folder = Folder.Archive)
