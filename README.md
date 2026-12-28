@@ -26,8 +26,8 @@ Tap a sender to expand or collapse a message. To list messages individually,
 turn off **Conversation view** in **Settings**.
 
 Each row shows the sender and date, a one-line subject, and a preview of the
-latest message if its body is saved on your phone. Unread mail has a bold
-sender, date, and subject.
+latest message if its body is saved on your phone. Unread mail has a dot to the
+left of the date. The sender, date, and subject are also bold.
 
 Long-press a row or tap a sender's circle to select a message or conversation.
 Tap more rows to add or remove them from the selection. Use **Archive** or

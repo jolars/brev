@@ -409,6 +409,16 @@ fun Inbox(
                                                 "Has attachments",
                                                 Modifier.padding(end = 4.dp).size(16.dp),
                                             )
+                                        if (conversation.unread)
+                                            Spacer(
+                                                Modifier.padding(end = 6.dp)
+                                                    .size(7.dp)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        CircleShape,
+                                                    )
+                                                    .testTag("unread-dot")
+                                            )
                                         Text(
                                             date(latest.time),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,

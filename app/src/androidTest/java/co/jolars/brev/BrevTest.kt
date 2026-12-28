@@ -282,6 +282,12 @@ class BrevTest {
         val titleTop = checkLine(subject, FontWeight.Bold)
         assertTrue(checkLine("Ada", FontWeight.Bold) < titleTop)
         assertTrue(checkLine(date, FontWeight.Bold) < titleTop)
+        val dot =
+            ui.onNodeWithTag("unread-dot", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val stamp =
+            ui.onNodeWithText(date, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(dot.right < stamp.left)
+        assertEquals(stamp.center.y, dot.center.y, 1f)
         assertTrue(checkLine(preview, FontWeight.Normal) > titleTop)
         store.save(emptyList())
     }
