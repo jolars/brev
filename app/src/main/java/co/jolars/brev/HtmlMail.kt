@@ -2,7 +2,6 @@ package co.jolars.brev
 
 import android.content.Intent
 import android.webkit.*
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -11,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,11 +73,12 @@ private val mailTags =
 
 // Apply the reader palette to the document itself. A WebView background alone
 // cannot cover white table cells, legacy bgcolor attributes or inline text colors.
-private const val darkReaderStyle =
+private val darkCardColor = darkPalette.colors.surfaceContainerLowest.toArgb() and 0xffffff
+private val darkReaderStyle =
     """
 <meta name="color-scheme" content="dark">
 <style>
-html:root,html body {color-scheme:dark;background-color:#101115!important;color:#e5e6eb!important}
+html:root,html body {color-scheme:dark;background-color:#${"%06x".format(darkCardColor)}!important;color:#e5e6eb!important}
 body {font:15px/1.5 sans-serif}
 html body * {background-color:transparent!important;color:inherit!important;border-color:#444751!important}
 html body a[href],html body a[href] * {color:#aecbfa!important}
@@ -185,7 +186,7 @@ internal fun MessageFormatMenu(
                     state.plain = !state.plain
                 },
             )
-            if (isSystemInDarkTheme() && !state.plain) {
+            if (LocalBrevPalette.current.dark && !state.plain) {
                 DropdownMenuItem(
                     text = {
                         Text(if (state.originalColors) "Use dark colors" else "Original colors")
@@ -260,7 +261,7 @@ internal fun MessageContent(
     content: ReaderBody,
     state: MessageDisplay,
     render: @Composable (MailHtml, Boolean, () -> Unit) -> Unit = { html, images, fail ->
-        HtmlView(html, images, isSystemInDarkTheme() && !state.originalColors, fail)
+        HtmlView(html, images, LocalBrevPalette.current.dark && !state.originalColors, fail)
     },
 ) {
     val display = content.display
@@ -268,7 +269,7 @@ internal fun MessageContent(
         Text(content.message.text, fontSize = 17.sp, lineHeight = 26.sp)
         return
     }
-    key(state, state.images, display, state.originalColors, isSystemInDarkTheme()) {
+    key(state, state.images, display, state.originalColors, LocalBrevPalette.current.dark) {
         render(display, state.images) { state.failed = true }
     }
 }

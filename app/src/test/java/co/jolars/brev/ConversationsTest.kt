@@ -7,6 +7,22 @@ import org.junit.Test
 
 class ConversationsTest {
     @Test
+    fun readerCardsAreDistinctAndReadableInBothThemes() {
+        for (palette in listOf(lightPalette, darkPalette)) {
+            val colors = palette.colors
+            val card = colors.surfaceContainerLowest
+            assertNotEquals(palette.reader, card)
+            for (background in listOf(palette.reader, card)) {
+                for (foreground in listOf(colors.onSurface, colors.onSurfaceVariant)) {
+                    val a = foreground.luminance() + 0.05f
+                    val b = background.luminance() + 0.05f
+                    assertTrue(maxOf(a, b) / minOf(a, b) >= 4.5f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun displayChoicesAreScopedToOneMessageAndReaderSession() {
         val first = letter(1, "original")
         val reply = letter(2, "reply", "original")

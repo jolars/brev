@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -479,7 +478,7 @@ fun Inbox(
 }
 
 @Composable
-private fun DarkSenderHeader(letter: Letter) {
+private fun SenderHeader(letter: Letter) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(42.dp).background(letter.senderColor, CircleShape),
@@ -505,13 +504,13 @@ private fun DarkSenderHeader(letter: Letter) {
                     date(letter.time, true),
                     Modifier.padding(start = 8.dp),
                     fontSize = 12.sp,
-                    color = Color(0xffb6b9c3),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (letter.name.isNotBlank())
                 Text(
                     letter.address,
-                    color = Color(0xffb6b9c3),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                 )
         }
@@ -520,7 +519,6 @@ private fun DarkSenderHeader(letter: Letter) {
 
 @Composable
 fun Reader(model: MailModel, letter: Letter, inset: Dp) {
-    val dark = isSystemInDarkTheme()
     val session = model.reader ?: return
     val multiple = session.messages.size > 1
     val members = session.messages.filter { it.folder == session.conversation.anchor.folder }
@@ -554,29 +552,23 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
                 model.trustImages(letter.owner, sender, allow)
             }
     }
-    if (!dark) HorizontalDivider()
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = if (dark) 8.dp else 20.dp),
-        contentPadding = PaddingValues(top = if (dark) 12.dp else 20.dp, bottom = inset + 16.dp),
+        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = inset + 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             SelectionContainer {
                 Text(
                     letter.title,
-                    modifier =
-                        if (dark) Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        else Modifier,
-                    fontSize = if (dark) 22.sp else 25.sp,
-                    lineHeight = if (dark) 30.sp else 32.sp,
-                    fontWeight = if (dark) FontWeight.Normal else FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.titleLarge,
                 )
             }
         }
         items(session.messages, key = { it.key }) { item ->
-            if (!dark && item.key != session.messages.first().key) HorizontalDivider()
             val state = session.display(item, model.imageTrust.allows(item))
-            ReaderMessage(model, session, item, state, multiple, dark)
+            ReaderMessage(model, session, item, state, multiple)
         }
     }
 }
@@ -600,7 +592,6 @@ private fun ReaderMessage(
     letter: Letter,
     display: MessageDisplay,
     multiple: Boolean,
-    dark: Boolean,
 ) {
     val key = letter.key
     val expanded = session.expanded[key] == true
@@ -611,13 +602,13 @@ private fun ReaderMessage(
     }
     Column(
         Modifier.fillMaxWidth()
-            .then(
-                if (dark) Modifier.background(Color(0xff101115), RoundedCornerShape(18.dp))
-                else Modifier
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerLowest,
+                MaterialTheme.shapes.large,
             )
             .padding(
-                start = if (dark) 16.dp else 0.dp,
-                end = if (dark) 16.dp else 0.dp,
+                start = 16.dp,
+                end = 16.dp,
                 top = if (multiple) 8.dp else 16.dp,
                 bottom = if (expanded) 16.dp else 8.dp,
             )
@@ -696,19 +687,7 @@ private fun ReaderMessage(
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-        } else if (dark) DarkSenderHeader(letter)
-        else {
-            Text(
-                (if (letter.folder == Folder.Sent) "To " else "") + letter.sender,
-                fontWeight = FontWeight.Medium,
-            )
-            if (letter.name.isNotBlank()) Text(letter.address, fontSize = 14.sp)
-            Text(
-                date(letter.time, true),
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        } else SenderHeader(letter)
         if (expanded) {
             SelectionContainer {
                 Column {
@@ -756,9 +735,8 @@ private fun ReaderMessage(
 
 @Composable
 internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
-    val dark = isSystemInDarkTheme()
-    val colors = MaterialTheme.colorScheme
-    val actionContent = if (dark) colors.onSurface else colors.inverseOnSurface
+    val palette = LocalBrevPalette.current
+    val actionContent = palette.onActions
     val enabled = !model.busy
     val buttonColors =
         ButtonDefaults.textButtonColors(
@@ -768,7 +746,7 @@ internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
     Surface(
         modifier = Modifier.padding(16.dp),
         shape = CircleShape,
-        color = if (dark) colors.surfaceContainerHighest else colors.inverseSurface,
+        color = palette.actions,
         contentColor = actionContent,
         shadowElevation = 6.dp,
     ) {

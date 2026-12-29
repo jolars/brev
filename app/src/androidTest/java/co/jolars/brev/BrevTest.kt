@@ -2,7 +2,6 @@ package co.jolars.brev
 
 import android.app.Application
 import android.content.Intent
-import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -10,17 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -64,7 +59,7 @@ class BrevTest {
                 }
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         fun waitFor(label: String) {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
@@ -265,7 +260,7 @@ class BrevTest {
                 page
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         val preview = "First line second line"
         ui.waitUntil(5000) { ui.onAllNodesWithText(preview).fetchSemanticsNodes().isNotEmpty() }
         fun checkLine(text: String, weight: FontWeight): Float {
@@ -486,7 +481,7 @@ class BrevTest {
                 }
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         fun openMenu() {
             ui.onNodeWithContentDescription("Select First").performClick()
@@ -547,7 +542,7 @@ class BrevTest {
                 )
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         val ada = ui.onNodeWithContentDescription("Select From Ada")
         val bo = ui.onNodeWithText("From Bo")
@@ -622,7 +617,7 @@ class BrevTest {
                 }
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         fun waitFor(label: String) {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
@@ -689,7 +684,7 @@ class BrevTest {
                 }
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         fun waitFor(label: String) {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
@@ -761,7 +756,7 @@ class BrevTest {
             }
         }
         val model = createModel()
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { ui.onAllNodesWithText("One").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Inbox").assertIsSelected()
         ui.onNodeWithContentDescription("Search mail").performTextInput("One")
@@ -823,7 +818,7 @@ class BrevTest {
         val model = ui.runOnUiThread {
             MailModel(app, store) { _, _, request -> page(request.getString("folder")) }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         ui.onNodeWithText("Sent").performClick()
         ui.waitUntil(5000) { model.folder == Folder.Sent }
@@ -878,7 +873,7 @@ class BrevTest {
                 throw MailFailure("Offline")
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         try {
             ui.waitUntil(5000) {
                 ui.runOnUiThread { !model.busy && model.cachedPreview(saved) == "Saved preview" }
@@ -923,7 +918,7 @@ class BrevTest {
                 page(folder)
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         try {
             ui.onNodeWithText("Sent").performClick()
@@ -966,7 +961,7 @@ class BrevTest {
                 JSONObject("""{"before":0,"messages":[$rows]}""")
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) {
             ui.onAllNodesWithText("No messages to show").fetchSemanticsNodes().isNotEmpty()
         }
@@ -995,7 +990,7 @@ class BrevTest {
                 )
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Ada").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Compose").assertDoesNotExist()
         ui.onNodeWithContentDescription("Compose").assertIsDisplayed().performClick()
@@ -1022,7 +1017,7 @@ class BrevTest {
                 JSONObject("""{"before":0,"messages":[]}""")
             }
         }
-        ui.setContent { MaterialTheme { Brev(model) } }
+        ui.setContent { BrevTheme { Brev(model) } }
         ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
         val compose = ui.onNodeWithContentDescription("Compose")
         val edge = compose.fetchSemanticsNode().boundsInRoot.right
@@ -1119,17 +1114,8 @@ class BrevTest {
                 }
             }
         }
-        val night =
-            Configuration(app.resources.configuration).apply {
-                uiMode =
-                    (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
-                        Configuration.UI_MODE_NIGHT_YES
-            }
-        ui.setContent {
-            CompositionLocalProvider(LocalConfiguration provides night) {
-                MaterialTheme(colorScheme = darkColorScheme()) { Brev(model) }
-            }
-        }
+        val dark = mutableStateOf(true)
+        ui.setContent { BrevTheme(dark.value) { Brev(model) } }
         fun waitFor(label: String) {
             ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         }
@@ -1155,6 +1141,14 @@ class BrevTest {
         val button = replyAll.captureToImage().toPixelMap()
         // Sample the padding above the label, inside the floating bar.
         assertTrue(button[button.width / 2, button.height / 8].luminance() < 0.15f)
+        fun readerBounds() =
+            listOf("Conference notes", "R", "Rita", "Here are the minutes.").map {
+                ui.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            }
+        val darkBounds = readerBounds()
+        ui.runOnIdle { dark.value = false }
+        assertEquals(darkBounds, readerBounds())
+        ui.runOnIdle { dark.value = true }
         val forward = ui.onNodeWithContentDescription("Forward").assertIsDisplayed()
         assertEquals(composeRight, forward.fetchSemanticsNode().boundsInRoot.right, 1f)
         ui.onNodeWithText("Mark unread").assertDoesNotExist()
