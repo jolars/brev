@@ -166,7 +166,7 @@ internal class MailClient(
         if (saved && secret != account.secret)
             storage.withLock {
                 if (account !in accounts) throw MailFailure("Account changed.")
-                val updated = Account(account.provider, account.address, account.login, secret)
+                val updated = account.updated(secret = secret)
                 persist(accounts.map { if (it === account) updated else it })
             }
         return access
@@ -184,7 +184,8 @@ internal class MailClient(
     suspend fun add(account: Account): Page {
         val data = request(account, listRequest(Folder.Inbox, 0), false)
         val page = Page.parse(account.key, Folder.Inbox, data)
-        replace(account.key, account)
+        val previous = accounts.find { it.key == account.key && it.provider == account.provider }
+        replace(account.key, previous?.let { account.updated(folders = it.folders) } ?: account)
         onDisk { runCatching { put(account.key, Folder.Inbox, data) } }
         return page
     }
@@ -344,6 +345,41 @@ internal class MailClient(
             result
         }
 
+    suspend fun folderCatalog(key: String) =
+        FolderCatalog(call(key, JSONObject().put("op", "folders")))
+
+    suspend fun mapFolders(key: String, catalog: FolderCatalog, overrides: Map<Folder, Folder>) =
+        lock(key).withLock {
+            storage.withLock {
+                val account = accounts.first { it.key == key }
+                val updated = account.updated(folders = overrides)
+                require(!catalog.conflict(overrides))
+                val affected = mutableSetOf<Folder>()
+                for (role in Folder.special) {
+                    if (account.folders[role] == overrides[role]) continue
+                    val target = overrides[role]
+                    require(target == null || target in catalog.available)
+                    affected.add(role)
+                    (account.folders[role] ?: catalog.automatic[role])?.let(affected::add)
+                    (target ?: catalog.automatic[role])?.let(affected::add)
+                }
+                if (
+                    moving.values.any {
+                        it.owner == key && (it.folder in affected || it.destination in affected)
+                    }
+                )
+                    throw MailFailure("Finish pending moves in these folders before changing them.")
+                onDisk {
+                    invalidate(key, affected)
+                    saveFolders(
+                        key,
+                        JSONArray(catalog.custom(overrides).map { it.name.removePrefix("imap:") }),
+                    )
+                }
+                persist(accounts.map { if (it.key == key) updated else it })
+            }
+        }
+
     suspend fun cachedFolders(key: String) = onDisk { folders(key) }
 
     suspend fun refreshFolders(key: String) =
@@ -476,6 +512,7 @@ internal class MailClient(
 
     private suspend fun syncHeaders(key: String, folder: Folder) {
         fun payload(op: String) = JSONObject().put("op", op).put("folder", folder.name)
+        val mapping = accounts.first { it.key == key }.folders[folder]
         val (validity, missing) =
             lock(key).withLock {
                 val index = request(accounts.first { it.key == key }, payload("inventory"))
@@ -489,9 +526,11 @@ internal class MailClient(
         if (missing.isEmpty()) updates.emit(key to folder)
         for ((i, batch) in missing.chunked(256).withIndex()) {
             lock(key).withLock {
+                val account = accounts.first { it.key == key }
+                if (account.folders[folder] != mapping) return
                 val data =
                     request(
-                        accounts.first { it.key == key },
+                        account,
                         payload("headers").put("validity", validity).put("uids", JSONArray(batch)),
                     )
                 onDisk { put(key, folder, data) }
@@ -502,9 +541,11 @@ internal class MailClient(
     }
 
     private suspend fun syncBodies(key: String, folder: Folder) {
+        val mapping = accounts.first { it.key == key }.folders[folder]
         val (validity, targets) = onDisk { pending(key, folder, settings.bodies(key)) } ?: return
         for (batch in batches(targets)) {
             lock(key).withLock {
+                if (accounts.first { it.key == key }.folders[folder] != mapping) return
                 val keep = batch.filter { settings.bodies(key).includes(it.date) }
                 if (keep.isEmpty()) return@withLock
                 val payload =

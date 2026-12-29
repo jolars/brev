@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 
 private enum class Setting {
     Accounts,
@@ -140,6 +142,7 @@ internal fun Settings(model: MailModel, inset: Dp, back: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Accounts(model: MailModel, close: () -> Unit) {
+    var editing by remember { mutableStateOf<Account?>(null) }
     var removing by remember { mutableStateOf<Account?>(null) }
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
@@ -154,6 +157,10 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(account.provider.label, fontWeight = FontWeight.Medium)
                         Text(account.address, fontSize = 14.sp)
+                        TextButton(onClick = { editing = account }, enabled = !model.busy) {
+                            Text("Special folders")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                        }
                     }
                     Tool(Icons.Default.Close, "Remove ${account.address}") { removing = account }
                 }
@@ -170,6 +177,13 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
                 Text("Add account")
             }
             Spacer(Modifier.height(20.dp))
+        }
+        editing?.let { account ->
+            SpecialFolders(model, account, { editing = null }) { catalog, overrides ->
+                editing = null
+                close()
+                model.mapFolders(account.key, catalog, overrides)
+            }
         }
         removing?.let { account ->
             AlertDialog(
@@ -193,6 +207,116 @@ private fun Accounts(model: MailModel, close: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun SpecialFolders(
+    model: MailModel,
+    account: Account,
+    close: () -> Unit,
+    save: (FolderCatalog, Map<Folder, Folder>) -> Unit,
+) {
+    var overrides by remember { mutableStateOf(account.folders) }
+    var selecting by remember { mutableStateOf<Folder?>(null) }
+    var catalog by remember { mutableStateOf<FolderCatalog?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        failed = false
+        try {
+            catalog = model.folderCatalog(account.key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    val choices = catalog
+    val role = selecting
+    val back = { if (role == null) close() else selecting = null }
+    AlertDialog(
+        onDismissRequest = back,
+        title = { Text(role?.let { "$it folder" } ?: "Special folders") },
+        text = {
+            key(role) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(account.address, style = MaterialTheme.typography.bodyMedium)
+                    if (failed) {
+                        Text("Could not load folders. Check your connection.")
+                        TextButton(onClick = { attempt++ }) { Text("Retry") }
+                    } else if (choices == null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp))
+                    } else if (role == null) {
+                        for (item in Folder.special) {
+                            ListItem(
+                                headlineContent = { Text(item.label) },
+                                supportingContent = {
+                                    Text(overrides[item]?.label ?: choices.automaticLabel(item))
+                                },
+                                trailingContent = {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                },
+                                colors =
+                                    ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable { selecting = item },
+                            )
+                        }
+                        if (choices.conflict(overrides)) {
+                            Text(
+                                "Choose a different folder for each purpose.",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        if (account.provider !in listOf(Provider.Fastmail, Provider.Posteo)) {
+                            Text(
+                                "Your provider saves sent mail. The Sent setting only changes where Brev looks for it."
+                            )
+                        }
+                    } else {
+                        Column(Modifier.selectableGroup()) {
+                            for (option in listOf(null) + choices.available) {
+                                val selected = option == overrides[role]
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .selectable(selected, role = Role.RadioButton) {
+                                            overrides =
+                                                if (option == null) overrides - role
+                                                else overrides + (role to option)
+                                            selecting = null
+                                        }
+                                        .heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(selected, onClick = null)
+                                    Text(
+                                        option?.label ?: choices.automaticLabel(role),
+                                        Modifier.padding(start = 12.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (role == null && choices != null) {
+                TextButton(
+                    onClick = { save(choices, overrides) },
+                    enabled =
+                        !model.busy && account.folders != overrides && !choices.conflict(overrides),
+                ) {
+                    Text("Save")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = back) { Text(if (role == null) "Cancel" else "Back") }
+        },
+    )
+}
+
+private fun FolderCatalog.automaticLabel(role: Folder) =
+    automatic[role]?.let { "Automatic (${it.label})" } ?: "Automatic (not found)"
 
 @Composable
 private fun TrustedSenders(model: MailModel, close: () -> Unit) {

@@ -7,6 +7,42 @@ import org.junit.Test
 
 class MailTest {
     @Test
+    fun specialFoldersRoundTripByRoleAndKeepTheirImapNames() {
+        val account = Account(Provider.Outlook, "test@example.org", "test", "example")
+        val legacy = account.json().apply { remove("folders") }
+        assertTrue(Account.parse(legacy).folders.isEmpty())
+        val folders = Folder.special.associateWith { Folder.valueOf("imap:Mail/A &- B/" + it.name) }
+        val mapped = account.updated(folders = folders).updated(secret = "rotated")
+        assertEquals(
+            "Mail/A &- B/Sent",
+            mapped.json("token").getJSONObject("folders").getString("Sent"),
+        )
+        assertEquals(folders, Account.parse(JSONObject(mapped.json().toString())).folders)
+        assertTrue(account.folders.isEmpty())
+        assertThrows(IllegalArgumentException::class.java) {
+            account.updated(folders = mapOf(Folder.Spam to Folder.valueOf("imap:inbox")))
+        }
+    }
+
+    @Test
+    fun folderChoicesExcludeAssignedNamesAndAllowReturningToAutomatic() {
+        val catalog =
+            FolderCatalog(
+                JSONObject(
+                    """{"automatic":{"Archive":"Stored","Sent":"Sent","Spam":null},"available":["Stored","Sent","Work"]}"""
+                )
+            )
+        val work = Folder.valueOf("imap:Work")
+        assertEquals(listOf(work), catalog.custom(emptyMap()))
+        assertEquals(
+            listOf(Folder.valueOf("imap:Stored")),
+            catalog.custom(mapOf(Folder.Archive to work)),
+        )
+        assertTrue(catalog.conflict(mapOf(Folder.Trash to Folder.valueOf("imap:Sent"))))
+        assertFalse(catalog.conflict(mapOf(Folder.Archive to work)))
+    }
+
+    @Test
     fun mailtoDecodesEachFieldOnceAndPreservesAddressTags() {
         val draft =
             Draft("me@example.org")

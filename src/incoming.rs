@@ -111,6 +111,32 @@ fn summary(header: &[u8], sent: bool) -> Value {
     })
 }
 
+const SPECIAL: [Folder; 4] = [Folder::Archive, Folder::Sent, Folder::Spam, Folder::Trash];
+
+impl Folder {
+    fn role(&self) -> Option<&'static str> {
+        match self {
+            Self::Archive => Some("Archive"),
+            Self::Sent => Some("Sent"),
+            Self::Spam => Some("Spam"),
+            Self::Trash => Some("Trash"),
+            Self::Inbox | Self::Custom(_) => None,
+        }
+    }
+
+    fn mapped<'a>(&self, account: &'a Account) -> Option<&'a str> {
+        account
+            .folders
+            .get(self.role()?)
+            .map(String::as_str)
+            .filter(|name| selectable_name(name))
+    }
+}
+
+fn selectable_name(name: &str) -> bool {
+    !name.is_empty() && !name.eq_ignore_ascii_case("INBOX") && !name.chars().any(char::is_control)
+}
+
 fn special_folder<'a>(names: &'a [Name], provider: Provider, folder: &Folder) -> Option<&'a str> {
     resolve_special(
         names.iter().map(|item| (item.name(), item.attributes())),
@@ -124,24 +150,33 @@ fn resolve_special<'a>(
     provider: Provider,
     folder: &Folder,
 ) -> Option<&'a str> {
-    let role = match folder {
-        Folder::Spam => r"\Junk",
-        Folder::Trash => r"\Trash",
+    let roles: &[&str] = match folder {
+        Folder::Archive if provider == Provider::Gmail => &[r"\Archive", r"\All"],
+        Folder::Archive => &[r"\Archive"],
+        Folder::Sent => &[r"\Sent"],
+        Folder::Spam => &[r"\Junk"],
+        Folder::Trash => &[r"\Trash"],
         _ => return None,
     };
-    let selectable = names.filter(|(_, attributes)| !attributes.contains(&NameAttribute::NoSelect));
-    if let Some((name, _)) = selectable.clone().find(|(_, attributes)| {
-        attributes.iter().any(
-            |attr| matches!(attr, NameAttribute::Custom(value) if value.eq_ignore_ascii_case(role)),
-        )
-    }) {
-        return Some(name);
+    let selectable = names.filter(|(name, attributes)| {
+        selectable_name(name) && !attributes.contains(&NameAttribute::NoSelect)
+    });
+    for role in roles {
+        if let Some((name, _)) = selectable.clone().find(|(_, attributes)| {
+            attributes.iter().any(
+                |attr| matches!(attr, NameAttribute::Custom(value) if value.eq_ignore_ascii_case(role)),
+            )
+        }) {
+            return Some(name);
+        }
     }
     let fallback = provider.folder(folder);
-    let aliases = if *folder == Folder::Spam {
-        &["Spam", "Junk", "Junk Email", "Junk E-mail"][..]
-    } else {
-        &[]
+    let aliases: &[&str] = match folder {
+        Folder::Spam => &["Spam", "Junk", "Junk Email", "Junk E-mail"],
+        Folder::Sent => &["Sent", "Sent Items", "Sent Mail", "Sent Messages"],
+        Folder::Archive => &["Archive", "Archives"],
+        Folder::Trash => &["Trash", "Deleted Items", "Deleted Messages"],
+        _ => &[],
     };
     std::iter::once(fallback)
         .chain(aliases.iter().copied())
@@ -153,44 +188,44 @@ fn resolve_special<'a>(
         })
 }
 
-fn folders(session: &mut Mailbox, provider: Provider) -> Result<Value> {
+fn folders(session: &mut Mailbox, account: &Account) -> Result<Value> {
     let names = session
         .list(None, Some("*"))
         .map_err(|_| "Could not list folders.")?;
-    let standard = [Folder::Inbox, Folder::Archive, Folder::Sent];
-    let spam = special_folder(&names, provider, &Folder::Spam);
-    let trash = special_folder(&names, provider, &Folder::Trash);
-    let custom = names
+    let available = names
         .iter()
         .filter(|item| {
-            let name = item.name();
-            !item.attributes().contains(&NameAttribute::NoSelect)
-                && Some(name) != spam
-                && Some(name) != trash
-                && !name.eq_ignore_ascii_case("INBOX")
-                && !standard
-                    .iter()
-                    .any(|folder| provider.folder(folder) == name)
-                && !name.is_empty()
-                && !name.chars().any(char::is_control)
+            selectable_name(item.name()) && !item.attributes().contains(&NameAttribute::NoSelect)
         })
-        .map(|item| item.name())
+        .map(Name::name)
         .collect::<Vec<_>>();
-    Ok(json!({"folders":custom}))
+    let mut automatic = json!({});
+    let mut custom = available.clone();
+    for folder in SPECIAL {
+        let detected = special_folder(&names, account.provider, &folder);
+        automatic[folder.role().unwrap()] = json!(detected);
+        if let Some(mapped) = folder.mapped(account).or(detected) {
+            custom.retain(|name| *name != mapped);
+        }
+    }
+    Ok(json!({"folders":custom, "available":available, "automatic":automatic}))
 }
 
-fn folder_name(session: &mut Mailbox, provider: Provider, folder: &Folder) -> String {
-    if matches!(folder, Folder::Trash | Folder::Spam)
+fn folder_name(session: &mut Mailbox, account: &Account, folder: &Folder) -> String {
+    if let Some(name) = folder.mapped(account) {
+        return name.to_owned();
+    }
+    if folder.role().is_some()
         && let Ok(names) = session.list(None, Some("*"))
-        && let Some(name) = special_folder(&names, provider, folder)
+        && let Some(name) = special_folder(&names, account.provider, folder)
     {
         return name.to_owned();
     }
-    provider.folder(folder).to_owned()
+    account.provider.folder(folder).to_owned()
 }
 
-fn list(session: &mut Mailbox, provider: Provider, folder: Folder, before: u32) -> Result<Value> {
-    let name = folder_name(session, provider, &folder);
+fn list(session: &mut Mailbox, account: &Account, folder: Folder, before: u32) -> Result<Value> {
+    let name = folder_name(session, account, &folder);
     let selected = session
         .examine(name)
         .map_err(|_| "Cannot open this folder.")?;
@@ -236,13 +271,8 @@ fn header_page(batch: &[imap::types::Fetch], validity: u32, folder: Folder, befo
     json!({"messages":messages,"before":before})
 }
 
-fn select(
-    session: &mut Mailbox,
-    provider: Provider,
-    id: &MessageId,
-    write: bool,
-) -> Result<String> {
-    let name = folder_name(session, provider, &id.folder);
+fn select(session: &mut Mailbox, account: &Account, id: &MessageId, write: bool) -> Result<String> {
+    let name = folder_name(session, account, &id.folder);
     let selected = if write {
         session.select(name)
     } else {
@@ -261,15 +291,15 @@ fn can_move(source: &Folder, destination: &Folder) -> bool {
 
 fn move_message(
     session: &mut Mailbox,
-    provider: Provider,
+    account: &Account,
     id: &MessageId,
     destination: Folder,
 ) -> Result<Value> {
     if !can_move(&id.folder, &destination) {
         return Err("Cannot move this message to that folder.");
     }
-    let name = folder_name(session, provider, &destination);
-    let uid = select(session, provider, id, true)?;
+    let name = folder_name(session, account, &destination);
+    let uid = select(session, account, id, true)?;
     session.uid_mv(uid, name).map_err(|error| {
         imap_error(
             error,
@@ -300,8 +330,8 @@ pub(super) fn message_body(bytes: &[u8]) -> Result<Value> {
     Ok(result)
 }
 
-fn inventory(session: &mut Mailbox, provider: Provider, folder: Folder) -> Result<Value> {
-    let name = folder_name(session, provider, &folder);
+fn inventory(session: &mut Mailbox, account: &Account, folder: Folder) -> Result<Value> {
+    let name = folder_name(session, account, &folder);
     let selected = session.examine(name).map_err(|_| REFRESH)?;
     let validity = selected.uid_validity.ok_or(REFRESH)?;
     // A negative UID denotes a read message. Reject incomplete scans before pruning.
@@ -345,7 +375,7 @@ fn uid_set(uids: &[u32], limit: usize) -> Result<String> {
 
 fn download(
     session: &mut Mailbox,
-    provider: Provider,
+    account: &Account,
     folder: Folder,
     validity: u32,
     uids: &[u32],
@@ -354,7 +384,7 @@ fn download(
     let set = uid_set(uids, if bodies { 16 } else { 256 })?;
     select(
         session,
-        provider,
+        account,
         &MessageId {
             folder: folder.clone(),
             validity,
@@ -377,35 +407,21 @@ fn download(
 pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
     let mut session = connect(account)?;
     let result = match action {
-        Action::Folders => folders(&mut session, account.provider),
-        Action::Inventory { folder } => inventory(&mut session, account.provider, folder),
+        Action::Folders => folders(&mut session, account),
+        Action::Inventory { folder } => inventory(&mut session, account, folder),
         Action::Headers {
             folder,
             validity,
             uids,
-        } => download(
-            &mut session,
-            account.provider,
-            folder,
-            validity,
-            &uids,
-            false,
-        ),
+        } => download(&mut session, account, folder, validity, &uids, false),
         Action::Bodies {
             folder,
             validity,
             uids,
-        } => download(
-            &mut session,
-            account.provider,
-            folder,
-            validity,
-            &uids,
-            true,
-        ),
-        Action::List { folder, before } => list(&mut session, account.provider, folder, before),
+        } => download(&mut session, account, folder, validity, &uids, true),
+        Action::List { folder, before } => list(&mut session, account, folder, before),
         Action::Open { id } => {
-            let uid = select(&mut session, account.provider, &id, false)?;
+            let uid = select(&mut session, account, &id, false)?;
             crate::parts::read(&mut session, &uid, true)
         }
         Action::Attachment {
@@ -413,12 +429,10 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
             section,
             destination,
         } => {
-            select(&mut session, account.provider, &id, false)?;
+            select(&mut session, account, &id, false)?;
             crate::parts::download(&mut session, id.uid, &section, &destination)
         }
-        Action::Move { id, destination } => {
-            move_message(&mut session, account.provider, &id, destination)
-        }
+        Action::Move { id, destination } => move_message(&mut session, account, &id, destination),
         Action::Seen {
             id,
             seen,
@@ -426,7 +440,7 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
         } => {
             additional.push(id.uid);
             let uid = uid_set(&additional, 256)?;
-            select(&mut session, account.provider, &id, true)?;
+            select(&mut session, account, &id, true)?;
             let flags = if seen {
                 r"+FLAGS.SILENT (\Seen)"
             } else {
@@ -437,10 +451,8 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
                 .map_err(|_| "Could not update read status.")?;
             Ok(json!({}))
         }
-        Action::Archive { id } => {
-            move_message(&mut session, account.provider, &id, Folder::Archive)
-        }
-        Action::Delete { id } => move_message(&mut session, account.provider, &id, Folder::Trash),
+        Action::Archive { id } => move_message(&mut session, account, &id, Folder::Archive),
+        Action::Delete { id } => move_message(&mut session, account, &id, Folder::Trash),
         Action::Send { .. } => unreachable!(),
     };
     let _ = session.logout();
@@ -449,8 +461,9 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
 
 pub(super) fn save_sent(account: &Account, mime: &[u8]) -> Result<()> {
     let mut session = connect(account)?;
+    let name = folder_name(&mut session, account, &Folder::Sent);
     session
-        .append_with_flags(account.provider.folder(&Folder::Sent), mime, &[Flag::Seen])
+        .append_with_flags(&name, mime, &[Flag::Seen])
         .map_err(|_| "Sent copy failed.")?;
     let _ = session.logout();
     Ok(())
@@ -477,6 +490,9 @@ mod tests {
             ),
             ("Courrier", vec![NameAttribute::from(r"\JUNK")]),
             ("Corbeille", vec![NameAttribute::from(r"\TRASH")]),
+            ("Skickat", vec![NameAttribute::from(r"\Sent")]),
+            ("Alla", vec![NameAttribute::from(r"\All")]),
+            ("Arkiv", vec![NameAttribute::from(r"\Archive")]),
         ];
         let resolve = |folder: Folder, count: usize| {
             resolve_special(
@@ -487,10 +503,28 @@ mod tests {
                 &folder,
             )
         };
+        assert_eq!(resolve(Folder::Sent, 7), Some("Skickat"));
+        assert_eq!(resolve(Folder::Archive, 6), Some("Alla"));
+        assert_eq!(resolve(Folder::Archive, 7), Some("Arkiv"));
         assert_eq!(resolve(Folder::Spam, 4), Some("Courrier"));
         assert_eq!(resolve(Folder::Trash, 4), Some("Corbeille"));
         assert_eq!(resolve(Folder::Spam, 2), Some("Spam"));
         assert_eq!(resolve(Folder::Trash, 2), None);
+    }
+
+    #[test]
+    fn account_overrides_are_scoped_to_special_roles() {
+        let account: Account = serde_json::from_value(json!({
+            "provider":"fastmail","address":"test@example.org","login":"test","secret":"test",
+            "folders":{"Sent":"Mail/Outbox","Archive":"Old &- Done","Inbox":"Other","Trash":"INBOX"}
+        }))
+        .unwrap();
+        assert_eq!(Folder::Sent.mapped(&account), Some("Mail/Outbox"));
+        assert_eq!(Folder::Archive.mapped(&account), Some("Old &- Done"));
+        assert_eq!(Folder::Spam.mapped(&account), None);
+        assert_eq!(Folder::Trash.mapped(&account), None);
+        assert_eq!(Folder::Inbox.mapped(&account), None);
+        assert_eq!(Folder::Custom("Sent".into()).mapped(&account), None);
     }
 
     #[test]
@@ -564,6 +598,7 @@ mod live {
         let subject = format!("Epost delivery test {marker}");
         let account = Account {
             provider: Provider::Ku,
+            folders: Default::default(),
             login: std::env::var("EPOST_KU_LOGIN").expect("Set EPOST_KU_LOGIN"),
             address: String::new(),
             secret: std::io::read_to_string(std::io::stdin())

@@ -407,7 +407,7 @@ internal constructor(
     private fun resetFolders() {
         preload?.cancel()
         standard = Folder.entries.associateWith { FolderState() }
-        current = standard.getValue(Folder.Inbox)
+        current = standard[folder] ?: FolderState()
         previews.clear()
         hits = null
         searchRelated = emptyList()
@@ -512,6 +512,23 @@ internal constructor(
             }
             client.scheduleDownload()
             onLoaded()
+        }
+
+    internal suspend fun folderCatalog(key: String) = client.folderCatalog(key)
+
+    internal fun mapFolders(key: String, catalog: FolderCatalog, overrides: Map<Folder, Folder>) =
+        work {
+            client.mapFolders(key, catalog, overrides)
+            query = ""
+            if (selected == key && folder.custom) {
+                val assigned = catalog.automatic + overrides
+                folder = assigned.entries.firstOrNull { it.value == folder }?.key ?: folder
+            }
+            resetFolders()
+            client.scheduleDownload()
+            showNotice("Special folders saved")
+            preloadFolders()
+            showFolder()
         }
 
     internal suspend fun cachedFolders(key: String) = client.cachedFolders(key)

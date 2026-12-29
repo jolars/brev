@@ -41,6 +41,21 @@ class MailCacheTest {
             )
 
     @Test
+    fun remappingClearsOnlyAffectedFoldersForOneAccount() {
+        val store = cache()
+        val target = Folder.valueOf("imap:Work")
+        for (key in listOf("a", "b")) for (folder in listOf(Folder.Inbox, Folder.Archive, target)) {
+            store.put(key, folder, page(1..2))
+        }
+        store.invalidate("a", setOf(Folder.Archive, target))
+        assertNull(store.local("a", Folder.Archive))
+        assertNull(store.local("a", target))
+        assertNotNull(store.local("a", Folder.Inbox))
+        assertNotNull(store.local("b", Folder.Archive))
+        assertNotNull(store.local("b", target))
+    }
+
+    @Test
     fun customMovesSurviveRestartAndOnlyRemoveConfirmedMail() {
         val store = cache()
         val destination = Folder.valueOf("imap:Projects/A &- B")

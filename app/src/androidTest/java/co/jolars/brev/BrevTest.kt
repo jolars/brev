@@ -39,6 +39,86 @@ class BrevTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @Test
+    fun queuedMovesCannotBeRedirectedByRemapping() {
+        val store = AccountStore(app, "pending-folder-test")
+        val account = Account(Provider.Fastmail, "pending@example.org", "test", "fake")
+        val move = Move(account.key, Folder.Inbox, 1, 1, Folder.Archive)
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.cache.saveMoves(account.key, listOf(move))
+        val catalog =
+            FolderCatalog(
+                JSONObject(
+                    """{"automatic":{"Archive":"Stored"},"available":["Stored","Projects"]}"""
+                )
+            )
+        val projects = Folder.valueOf("imap:Projects")
+        val client = MailClient(app, store, { _, _, _ -> error("Unexpected network request") })
+        runBlocking(Dispatchers.Main) {
+            client.load()
+            val failure =
+                runCatching {
+                        client.mapFolders(account.key, catalog, mapOf(Folder.Archive to projects))
+                    }
+                    .exceptionOrNull()
+            assertTrue(failure is MailFailure)
+            client.mapFolders(account.key, catalog, mapOf(Folder.Sent to projects))
+        }
+        assertEquals(mapOf(Folder.Sent to projects), store.load().single().folders)
+        assertEquals(listOf(move), store.cache.moves(account.key))
+        store.cache.remove(account.key)
+        store.save(emptyList())
+    }
+
+    @Test
+    fun accountFolderPickerSavesAndRestoresAutomaticArchive() {
+        val store = AccountStore(app, "special-folder-test")
+        val account = Account(Provider.Fastmail, "folders@example.org", "test", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { current, _, request ->
+                if (request.getString("op") == "folders") {
+                    JSONObject(
+                        """{"automatic":{"Archive":"Stored"},"available":["Stored","Projects"],"folders":["Projects"]}"""
+                    )
+                } else {
+                    val folder = Folder.valueOf(request.getString("folder"))
+                    val label = current.folders[folder]?.label ?: folder.label
+                    JSONObject(
+                        """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"Mail in $label","seen":true}]}"""
+                    )
+                }
+            }
+        }
+        ui.setContent { BrevTheme { Brev(model) } }
+        fun waitFor(label: String) {
+            ui.waitUntil(5000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        }
+        fun mapArchive(current: String, next: String) {
+            ui.onNodeWithContentDescription("Settings").performClick()
+            ui.onNodeWithText("Accounts").performClick()
+            ui.onNodeWithText("Special folders").performScrollTo().performClick()
+            waitFor(current)
+            ui.onNodeWithText(current).performClick()
+            ui.onNodeWithText(next).performScrollTo().performClick()
+            ui.onNodeWithText("Save").performClick()
+            ui.waitUntil(5000) { !model.busy }
+            ui.onNodeWithContentDescription("Back").performClick()
+        }
+        waitFor("Mail in Inbox")
+        mapArchive("Automatic (Stored)", "Projects")
+        assertEquals(Folder.valueOf("imap:Projects"), store.load().single().folders[Folder.Archive])
+        ui.onNodeWithText("Archive").performClick()
+        waitFor("Mail in Projects")
+        mapArchive("Projects", "Automatic (Stored)")
+        assertTrue(store.load().single().folders.isEmpty())
+        waitFor("Mail in Archive")
+        ui.onNodeWithText("Mail in Projects").assertDoesNotExist()
+        store.save(emptyList())
+    }
+
+    @Test
     fun drawerOpensTheCustomFolderInTheChosenAccount() {
         val store = AccountStore(app, "drawer-test")
         val accounts =

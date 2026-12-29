@@ -41,7 +41,8 @@ data class Folder private constructor(val name: String) {
         val Sent = Folder("Sent")
         val Spam = Folder("Spam")
         val Trash = Folder("Trash")
-        val entries = listOf(Inbox, Archive, Sent, Spam, Trash)
+        val special = listOf(Archive, Sent, Spam, Trash)
+        val entries = listOf(Inbox) + special
 
         fun valueOf(name: String): Folder =
             entries.firstOrNull { it.name == name }
@@ -76,7 +77,51 @@ data class SwipeSettings(
         }?.takeIf { it.availableIn(folder) }
 }
 
-class Account(val provider: Provider, val address: String, val login: String, val secret: String) {
+internal fun folderMappings(json: JSONObject?): Map<Folder, Folder> =
+    Folder.special
+        .mapNotNull { role ->
+            if (json == null || json.isNull(role.name)) return@mapNotNull null
+            val name = json.getString(role.name)
+            require(!name.equals("INBOX", ignoreCase = true))
+            role to Folder.valueOf("imap:$name")
+        }
+        .toMap()
+
+internal class FolderCatalog(data: JSONObject) {
+    val automatic = folderMappings(data.getJSONObject("automatic"))
+    val available =
+        data.getJSONArray("available").let { names ->
+            List(names.length()) { Folder.valueOf("imap:" + names.getString(it)) }
+                .distinct()
+                .sortedBy { it.label.lowercase() }
+        }
+
+    fun conflict(overrides: Map<Folder, Folder>): Boolean {
+        val assigned = (automatic + overrides).values
+        return assigned.distinct().size != assigned.size
+    }
+
+    fun custom(overrides: Map<Folder, Folder>) = available - (automatic + overrides).values.toSet()
+}
+
+class Account(
+    val provider: Provider,
+    val address: String,
+    val login: String,
+    val secret: String,
+    val folders: Map<Folder, Folder> = emptyMap(),
+) {
+    init {
+        require(
+            folders.all { (role, folder) ->
+                role in Folder.special && folder.custom && !folder.name.equals("imap:INBOX", true)
+            }
+        )
+    }
+
+    fun updated(secret: String = this.secret, folders: Map<Folder, Folder> = this.folders) =
+        Account(provider, address, login, secret, folders)
+
     val key = address.lowercase()
 
     fun json(credential: String = secret): JSONObject =
@@ -85,6 +130,14 @@ class Account(val provider: Provider, val address: String, val login: String, va
             .put("address", address)
             .put("login", login)
             .put("secret", credential)
+            .put(
+                "folders",
+                JSONObject().apply {
+                    folders.forEach { (role, folder) ->
+                        put(role.name, folder.name.removePrefix("imap:"))
+                    }
+                },
+            )
 
     companion object {
         fun parse(json: JSONObject) =
@@ -95,6 +148,7 @@ class Account(val provider: Provider, val address: String, val login: String, va
                 json.getString("address"),
                 json.getString("login"),
                 json.getString("secret"),
+                folderMappings(json.optJSONObject("folders")),
             )
     }
 }

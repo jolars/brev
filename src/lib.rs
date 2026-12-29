@@ -29,6 +29,8 @@ struct Account {
     address: String,
     login: String,
     secret: String,
+    #[serde(default)]
+    folders: std::collections::HashMap<String, String>,
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq)]

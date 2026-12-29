@@ -14,6 +14,16 @@ Open **Mailboxes** from the top left and expand an account to see its folders.
 Choose **All accounts** to return to the combined view. Brev loads additional
 IMAP folders when you open them and saves the pages you browse for offline use.
 
+To choose where an account keeps archived, sent, spam, or deleted mail, open
+**Settings → Accounts** and tap **Special folders** under the address. Choose a
+folder for each role or keep **Automatic** to use the folder Brev detects. Tap
+**Save** to apply your choices. Changing a mapping leaves existing messages on
+the server in place. Inbox stays fixed.
+
+For Fastmail and Posteo, Brev saves outgoing copies in the selected Sent folder.
+Gmail, Outlook, and KU save their own copies. For those accounts, the Sent
+setting tells Brev where to find them.
+
 Brev keeps recent mail and previews ready for Inbox, Archive, Sent, Spam, and
 Trash. Each folder remembers your scroll position separately for each account
 and the combined view. Pull down to refresh.

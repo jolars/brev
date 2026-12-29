@@ -147,6 +147,14 @@ internal class MailCache(
         else save(file, JSONArray(queue.map { it.request() }).toString())
     }
 
+    fun invalidate(key: String, folders: Set<Folder>) {
+        links.clear()
+        for (target in folders) {
+            val dir = folder(key, target)
+            check(!dir.exists() || dir.deleteRecursively())
+        }
+    }
+
     fun remove(key: String) {
         links.clear()
         account(key).deleteRecursively()
