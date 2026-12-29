@@ -6,9 +6,11 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -37,6 +39,46 @@ import org.junit.Test
 class BrevTest {
     @get:Rule val ui = createComposeRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun mailboxScrollbarAppearsDragsAndFades() {
+        val state = LazyListState()
+        ui.setContent {
+            BrevTheme {
+                MailColumn(
+                    Modifier.fillMaxWidth().height(300.dp),
+                    state,
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    items(1000) { Text("Row $it", Modifier.height(60.dp)) }
+                }
+            }
+        }
+        val bar = ui.onNodeWithTag("mail-scrollbar")
+        bar.assertDoesNotExist()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.onNode(hasScrollToIndexAction()).performTouchInput {
+                down(center)
+                moveBy(Offset(0f, -height * 0.25f), 150)
+            }
+            ui.mainClock.advanceTimeBy(100)
+            ui.onNode(hasScrollToIndexAction()).performTouchInput {
+                advanceEventTime(250)
+                up()
+            }
+            ui.mainClock.advanceTimeBy(100)
+            bar.assertIsDisplayed().performTouchInput {
+                swipe(center, center + Offset(0f, height * 2f), 250)
+            }
+            ui.mainClock.advanceTimeBy(100)
+            assertTrue(state.firstVisibleItemIndex > 100)
+            ui.mainClock.advanceTimeBy(1500)
+            bar.assertDoesNotExist()
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
 
     @Test
     fun queuedMovesCannotBeRedirectedByRemapping() {
