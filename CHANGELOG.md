@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.0](https://github.com/jolars/brev/compare/v0.14.1...v0.15.0) (2026-12-29)
+
+### Features
+
+- add fading draggable scrollbars to the mailbox and reader ([`5a385fd`](https://github.com/jolars/brev/commit/5a385fde2db85c30ccb149ee4fefcb1e0d9c2e97))
+
+### Bug Fixes
+
+- let the reader scroll vertically over HTML email ([`e3c5810`](https://github.com/jolars/brev/commit/e3c5810eabbb9e2f33eb83d2711c6e8c70f9fcb8))
+- fit wide HTML mail to the reader viewport ([`042931e`](https://github.com/jolars/brev/commit/042931eeeed6e273d0810d2e0e55a326388b9dc1))
+
 ## [0.14.1](https://github.com/jolars/brev/compare/v0.14.0...v0.14.1) (2026-12-29)
 
 ### Bug Fixes
