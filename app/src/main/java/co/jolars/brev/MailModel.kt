@@ -433,11 +433,10 @@ internal constructor(
         if (service.isInitialized()) auth.dispose()
     }
 
-    private fun work(isRefresh: Boolean = false, block: suspend () -> Unit) {
+    private fun work(block: suspend () -> Unit) {
         if (busy) return
         cancelFolderLoad()
         busy = true
-        refreshing = isRefresh
         notice = null
         viewModelScope.launch {
             try {
@@ -450,7 +449,6 @@ internal constructor(
                 showNotice("Could not complete the request. Check your connection and account.")
             } finally {
                 opening = false
-                refreshing = false
                 busy = false
             }
         }
@@ -503,16 +501,44 @@ internal constructor(
         }
     }
 
-    fun refreshCurrentFolder(onLoaded: () -> Unit) =
-        work(isRefresh = true) {
-            val targets = if (query.isBlank()) listOf(folder) else search.folders
-            for (target in targets) {
-                val state = searchState(target)
-                refreshPage(target = target) { key, page -> state.put(key, page) }
+    fun refreshCurrentFolder(onLoaded: () -> Unit) {
+        if (busy || refreshing) return
+        val scope = search
+        val originalFolder = folder
+        val originalState = current
+        val targets =
+            (if (scope.term.isEmpty()) listOf(folder) else scope.folders).associateWith(
+                ::searchState
+            )
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                for ((target, state) in targets) {
+                    if (searchState(target) !== state) continue
+                    refreshPage(owner = scope.owner, target = target) { key, page ->
+                        if (searchState(target) === state && accounts.any { it.key == key }) {
+                            state.put(key, page, preserveHistory = true)
+                        }
+                    }
+                }
+                client.scheduleDownload()
+                if (
+                    current === originalState &&
+                        folder == originalFolder &&
+                        search == scope &&
+                        reader == null &&
+                        draft == null
+                )
+                    onLoaded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                showNotice("Could not refresh mail. Check your connection and account.")
+            } finally {
+                refreshing = false
             }
-            client.scheduleDownload()
-            onLoaded()
         }
+    }
 
     internal suspend fun folderCatalog(key: String) = client.folderCatalog(key)
 

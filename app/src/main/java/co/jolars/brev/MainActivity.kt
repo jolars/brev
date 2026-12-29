@@ -189,7 +189,6 @@ internal fun Brev(model: MailModel) {
                         model.folderLoad != null ||
                             (model.busy &&
                                 model.sendWindow == null &&
-                                !model.refreshing &&
                                 (!model.opening || (message != null && model.body == null)))
                     val showLoading by
                         produceState(false, loading, model.folderLoad, message?.key) {

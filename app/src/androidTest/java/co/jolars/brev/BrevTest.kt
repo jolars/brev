@@ -1125,6 +1125,64 @@ class BrevTest {
     }
 
     @Test
+    fun manualRefreshKeepsCachedMailUsableAndDoesNotInterruptNavigation() {
+        val store = AccountStore(app, "interactive-refresh-test")
+        val account = Account(Provider.Fastmail, "refresh@example.org", "refresh", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.saveFetch(FetchSettings(retention = Retention.All))
+        fun page(subject: String) =
+            JSONObject(
+                """{"before":0,"messages":[{"uid":1,"validity":2,"subject":"$subject","seen":true}]}"""
+            )
+        val inbox = page("Cached inbox")
+        store.cache.put(account.key, Folder.Inbox, inbox)
+        store.cache.put(account.key, Folder.Archive, page("Cached archive"))
+        val letter = Page.parse(account.key, Folder.Inbox, inbox).letters.single()
+        store.cache.body(letter, Retention.All, MessageBody("Saved body"))
+        val calls = AtomicInteger()
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                if (request.getString("folder") == "Inbox") {
+                    if (calls.incrementAndGet() > 1) {
+                        started.countDown()
+                        release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                    inbox
+                } else page("Cached archive")
+            }
+        }
+        ui.setContent { BrevTheme { Brev(model) } }
+        try {
+            ui.waitUntil(5000) { model.accountsLoaded && !model.busy && calls.get() == 1 }
+            val completion = AtomicInteger()
+            ui.runOnIdle {
+                model.refreshCurrentFolder { completion.incrementAndGet() }
+                model.refreshCurrentFolder { completion.incrementAndGet() }
+            }
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            ui.onNodeWithText("Cached inbox").assertIsEnabled().performClick()
+            ui.waitUntil(5000) {
+                ui.onAllNodesWithText("Saved body").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithContentDescription("Back").performClick()
+            ui.onNodeWithText("Archive").assertIsEnabled().performClick()
+            ui.waitUntil(5000) { model.folder == Folder.Archive }
+            ui.onNodeWithText("Cached archive").assertIsDisplayed()
+            release.countDown()
+            ui.waitUntil(5000) { !model.refreshing }
+            ui.onNodeWithText("Cached archive").assertIsDisplayed()
+            assertEquals(2, calls.get())
+            assertEquals(0, completion.get())
+        } finally {
+            release.countDown()
+            store.save(emptyList())
+        }
+    }
+
+    @Test
     fun pullToRefreshWorksInEmptyAndPopulatedFolders() {
         val store = AccountStore(app, "refresh-test")
         store.cache.remove("ada@example.org")
