@@ -279,6 +279,7 @@ fun Inbox(
                 }
             Row(
                 Modifier.fillMaxWidth()
+                    .padding(bottom = 4.dp)
                     .horizontalScroll(key(model.folder.custom) { rememberScrollState() }),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
