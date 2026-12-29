@@ -279,7 +279,9 @@ fun Inbox(
                 }
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(bottom = 4.dp)
+                    // The visible icons start 23 dp in (8 dp inset + 24 dp to center
+                    // minus 9 dp of artwork). Each folder button adds 2 dp of spacing.
+                    .padding(start = 21.dp, end = 21.dp, bottom = 4.dp)
                     .horizontalScroll(key(model.folder.custom) { rememberScrollState() }),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -476,8 +478,7 @@ private fun FolderButton(folder: Folder, selected: Boolean, enabled: Boolean, on
         selected = selected,
         onClick = onClick,
         enabled = enabled,
-        // Center the outer buttons at the same inset as the 48 dp toolbar controls.
-        modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 56.dp),
+        modifier = Modifier.padding(horizontal = 2.dp).widthIn(min = 48.dp),
         shape = CircleShape,
         border = FilterChipDefaults.filterChipBorder(enabled, selected),
         color = if (selected) colors.secondaryContainer else Color.Transparent,

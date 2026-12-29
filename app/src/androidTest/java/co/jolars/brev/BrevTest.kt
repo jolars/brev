@@ -150,13 +150,27 @@ class BrevTest {
         assertEquals(row.left, divider.left, 0f)
         assertEquals(row.right, divider.right, 0f)
         val buttons = Folder.entries.map { ui.onNodeWithText(it.label).getUnclippedBoundsInRoot() }
-        val menu = ui.onNodeWithContentDescription("Mailboxes").getUnclippedBoundsInRoot()
-        val settings = ui.onNodeWithContentDescription("Settings").getUnclippedBoundsInRoot()
-        fun midpoint(bounds: androidx.compose.ui.unit.DpRect) =
-            (bounds.left + bounds.right).value / 2
-        if (buttons.last().right <= settings.right + 5.dp) {
-            assertEquals(midpoint(menu), midpoint(buttons.first()), 1f)
-            assertEquals(midpoint(settings), midpoint(buttons.last()), 1f)
+        fun iconEdge(label: String, left: Boolean): Float {
+            val icon = ui.onNodeWithContentDescription(label)
+            val bounds = icon.getUnclippedBoundsInRoot()
+            val pixels = icon.captureToImage().toPixelMap()
+            val background = pixels[0, 0].luminance()
+            val columns =
+                (0 until pixels.width).filter { x ->
+                    (0 until pixels.height).any { y ->
+                        kotlin.math.abs(pixels[x, y].luminance() - background) > 0.1f
+                    }
+                }
+            val edge = if (left) columns.first() else columns.last() + 1
+            return bounds.left.value + (bounds.right - bounds.left).value * edge / pixels.width
+        }
+        val left = iconEdge("Mailboxes", true)
+        val right = iconEdge("Settings", false)
+        assertEquals(left, buttons.first().left.value, 1f)
+        val required =
+            buttons.sumOf { (it.right - it.left).value.toDouble() } + 4 * (buttons.size - 1)
+        if (required <= right - left) {
+            assertEquals(right, buttons.last().right.value, 1f)
             val gaps = buttons.zipWithNext { left, right -> (right.left - left.right).value }
             assertTrue(gaps.max() - gaps.min() <= 1f)
         }
