@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.1](https://github.com/jolars/brev/compare/v0.14.0...v0.14.1) (2026-12-29)
+
+### Bug Fixes
+
+- align folder button edges with visible toolbar icons ([`20dc251`](https://github.com/jolars/brev/commit/20dc2513647508c6c7a925c3b2b91b4fa415bc87))
+
 ## [0.14.0](https://github.com/jolars/brev/compare/v0.13.0...v0.14.0) (2026-12-29)
 
 ### Features
