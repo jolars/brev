@@ -326,11 +326,11 @@ class BrevTest {
             )
         runBlocking(Dispatchers.Main) {
             client.sync(null)
-            assertEquals(4, calls.count { it == "headers" })
-            assertEquals(4, calls.count { it == "bodies" })
+            assertEquals(Folder.entries.size, calls.count { it == "headers" })
+            assertEquals(Folder.entries.size, calls.count { it == "bodies" })
             calls.clear()
             client.sync(null)
-            assertEquals(List(4) { "inventory" }, calls.toList())
+            assertEquals(List(Folder.entries.size) { "inventory" }, calls.toList())
             val offline = MailClient(app, store, { _, _, _ -> throw MailFailure("Offline") })
             offline.load()
             for (folder in Folder.entries) {
@@ -831,6 +831,7 @@ class BrevTest {
         ui.onNodeWithText("Notes in Inbox").assertIsDisplayed()
         ui.onNodeWithText("Notes in Sent").assertDoesNotExist()
         ui.onNodeWithText("Notes in Trash").assertDoesNotExist()
+        ui.onNodeWithText("Notes in Spam").assertDoesNotExist()
         ui.onNodeWithText("Inbox").assertIsSelected()
         ui.onNodeWithText("Archive").assertIsSelected().performClick()
         ui.onNodeWithText("Notes in Inbox").assertDoesNotExist()
@@ -840,6 +841,9 @@ class BrevTest {
         ui.onNodeWithContentDescription("Clear search").performClick()
         ui.onNodeWithText("Sent").assertIsSelected()
         ui.onNodeWithText("Notes in Sent").assertIsDisplayed()
+        ui.onNodeWithText("Spam").performScrollTo().performClick()
+        ui.waitUntil(5000) { model.folder == Folder.Spam }
+        ui.onNodeWithText("Notes in Spam").assertIsDisplayed()
         store.save(emptyList())
     }
 

@@ -39,8 +39,9 @@ data class Folder private constructor(val name: String) {
         val Inbox = Folder("Inbox")
         val Archive = Folder("Archive")
         val Sent = Folder("Sent")
+        val Spam = Folder("Spam")
         val Trash = Folder("Trash")
-        val entries = listOf(Inbox, Archive, Sent, Trash)
+        val entries = listOf(Inbox, Archive, Sent, Spam, Trash)
 
         fun valueOf(name: String): Folder =
             entries.firstOrNull { it.name == name }

@@ -1,7 +1,7 @@
 use crate::{Account, Action, Folder, MessageId, Provider, Result};
 use imap::{
     Client, Session,
-    types::{Flag, NameAttribute},
+    types::{Flag, Name, NameAttribute},
 };
 use mail_parser::MessageParser;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -111,22 +111,62 @@ fn summary(header: &[u8], sent: bool) -> Value {
     })
 }
 
-fn is_trash(attributes: &[NameAttribute<'_>]) -> bool {
-    !attributes.contains(&NameAttribute::NoSelect)
-        && attributes.iter().any(|attr| matches!(attr, NameAttribute::Custom(role) if role.eq_ignore_ascii_case(r"\Trash")))
+fn special_folder<'a>(names: &'a [Name], provider: Provider, folder: &Folder) -> Option<&'a str> {
+    resolve_special(
+        names.iter().map(|item| (item.name(), item.attributes())),
+        provider,
+        folder,
+    )
+}
+
+fn resolve_special<'a>(
+    names: impl Iterator<Item = (&'a str, &'a [NameAttribute<'a>])> + Clone,
+    provider: Provider,
+    folder: &Folder,
+) -> Option<&'a str> {
+    let role = match folder {
+        Folder::Spam => r"\Junk",
+        Folder::Trash => r"\Trash",
+        _ => return None,
+    };
+    let selectable = names.filter(|(_, attributes)| !attributes.contains(&NameAttribute::NoSelect));
+    if let Some((name, _)) = selectable.clone().find(|(_, attributes)| {
+        attributes.iter().any(
+            |attr| matches!(attr, NameAttribute::Custom(value) if value.eq_ignore_ascii_case(role)),
+        )
+    }) {
+        return Some(name);
+    }
+    let fallback = provider.folder(folder);
+    let aliases = if *folder == Folder::Spam {
+        &["Spam", "Junk", "Junk Email", "Junk E-mail"][..]
+    } else {
+        &[]
+    };
+    std::iter::once(fallback)
+        .chain(aliases.iter().copied())
+        .find_map(|candidate| {
+            selectable
+                .clone()
+                .find(|(name, _)| name.eq_ignore_ascii_case(candidate))
+                .map(|(name, _)| name)
+        })
 }
 
 fn folders(session: &mut Mailbox, provider: Provider) -> Result<Value> {
     let names = session
         .list(None, Some("*"))
         .map_err(|_| "Could not list folders.")?;
-    let standard = [Folder::Inbox, Folder::Archive, Folder::Sent, Folder::Trash];
+    let standard = [Folder::Inbox, Folder::Archive, Folder::Sent];
+    let spam = special_folder(&names, provider, &Folder::Spam);
+    let trash = special_folder(&names, provider, &Folder::Trash);
     let custom = names
         .iter()
         .filter(|item| {
             let name = item.name();
             !item.attributes().contains(&NameAttribute::NoSelect)
-                && !is_trash(item.attributes())
+                && Some(name) != spam
+                && Some(name) != trash
                 && !name.eq_ignore_ascii_case("INBOX")
                 && !standard
                     .iter()
@@ -140,11 +180,11 @@ fn folders(session: &mut Mailbox, provider: Provider) -> Result<Value> {
 }
 
 fn folder_name(session: &mut Mailbox, provider: Provider, folder: &Folder) -> String {
-    if *folder == Folder::Trash
+    if matches!(folder, Folder::Trash | Folder::Spam)
         && let Ok(names) = session.list(None, Some("*"))
-        && let Some(trash) = names.iter().find(|name| is_trash(name.attributes()))
+        && let Some(name) = special_folder(&names, provider, folder)
     {
-        return trash.name().to_owned();
+        return name.to_owned();
     }
     provider.folder(folder).to_owned()
 }
@@ -428,11 +468,29 @@ mod tests {
     }
 
     #[test]
-    fn trash_role_requires_a_selectable_folder() {
-        let role = NameAttribute::from(r"\TRASH");
-        assert!(is_trash(&[NameAttribute::Unmarked, role.clone()]));
-        assert!(!is_trash(&[NameAttribute::NoSelect, role]));
-        assert!(!is_trash(&[NameAttribute::from(r"\Archive")]));
+    fn special_roles_require_selectable_folders() {
+        let names = [
+            ("Spam", vec![]),
+            (
+                "Hidden",
+                vec![NameAttribute::NoSelect, NameAttribute::from(r"\Junk")],
+            ),
+            ("Courrier", vec![NameAttribute::from(r"\JUNK")]),
+            ("Corbeille", vec![NameAttribute::from(r"\TRASH")]),
+        ];
+        let resolve = |folder: Folder, count: usize| {
+            resolve_special(
+                names[..count]
+                    .iter()
+                    .map(|(name, attrs)| (*name, attrs.as_slice())),
+                Provider::Gmail,
+                &folder,
+            )
+        };
+        assert_eq!(resolve(Folder::Spam, 4), Some("Courrier"));
+        assert_eq!(resolve(Folder::Trash, 4), Some("Corbeille"));
+        assert_eq!(resolve(Folder::Spam, 2), Some("Spam"));
+        assert_eq!(resolve(Folder::Trash, 2), None);
     }
 
     #[test]
@@ -452,6 +510,7 @@ mod tests {
             (Archive, false, true),
             (Sent, true, true),
             (Custom("Work".into()), true, true),
+            (Spam, true, true),
             (Trash, true, false),
         ] {
             assert!(!can_move(&source, &source));

@@ -14,9 +14,9 @@ Open **Mailboxes** from the top left and expand an account to see its folders.
 Choose **All accounts** to return to the combined view. Brev loads additional
 IMAP folders when you open them and saves the pages you browse for offline use.
 
-Brev keeps recent mail and previews ready for Inbox, Archive, Sent, and Trash.
-Each folder remembers your scroll position separately for each account and the
-combined view. Pull down to refresh.
+Brev keeps recent mail and previews ready for Inbox, Archive, Sent, Spam, and
+Trash. Each folder remembers your scroll position separately for each account
+and the combined view. Pull down to refresh.
 
 Search checks the sender, subject, and account of saved messages in **Inbox**
 and **Archive** together. It respects the account you selected. Tap a folder
@@ -119,7 +119,7 @@ checks to save battery.
 
 ## Local mail
 
-Brev saves encrypted headers for all messages in Inbox, Archive, Sent, and
+Brev saves encrypted headers for all messages in Inbox, Archive, Sent, Spam, and
 Trash, including accounts set to **Manual**. The first download runs in the
 background. Open Brev or pull down to resume an interrupted download.
 

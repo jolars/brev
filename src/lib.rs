@@ -37,6 +37,7 @@ enum Folder {
     Inbox,
     Archive,
     Sent,
+    Spam,
     Trash,
     Custom(String),
 }
@@ -48,6 +49,7 @@ impl TryFrom<String> for Folder {
             "Inbox" => Ok(Self::Inbox),
             "Archive" => Ok(Self::Archive),
             "Sent" => Ok(Self::Sent),
+            "Spam" => Ok(Self::Spam),
             "Trash" => Ok(Self::Trash),
             _ => value
                 .strip_prefix("imap:")
@@ -68,6 +70,9 @@ impl Provider {
             (Self::Ku, Folder::Sent) => "Sent Items",
             (_, Folder::Sent) => "Sent",
             (_, Folder::Archive) => "Archive",
+            (Self::Gmail, Folder::Spam) => "[Gmail]/Spam",
+            (Self::Ku | Self::Outlook, Folder::Spam) => "Junk Email",
+            (_, Folder::Spam) => "Spam",
             (Self::Gmail, Folder::Trash) => "[Gmail]/Trash",
             (Self::Ku | Self::Outlook, Folder::Trash) => "Deleted Items",
             (_, Folder::Trash) => "Trash",
@@ -212,6 +217,10 @@ mod tests {
         assert_eq!(Provider::Ku.folder(&Folder::Sent), "Sent Items");
         assert_eq!(Provider::Gmail.folder(&Folder::Archive), "[Gmail]/All Mail");
         assert_eq!(Provider::Fastmail.folder(&Folder::Sent), "Sent");
+        let spam = Folder::try_from("Spam".to_owned()).unwrap();
+        assert_eq!(Provider::Gmail.folder(&spam), "[Gmail]/Spam");
+        assert_eq!(Provider::Outlook.folder(&spam), "Junk Email");
+        assert_eq!(Provider::Fastmail.folder(&spam), "Spam");
         assert_eq!(Provider::Gmail.folder(&Folder::Trash), "[Gmail]/Trash");
         assert_eq!(Provider::Ku.folder(&Folder::Trash), "Deleted Items");
         assert_eq!(Provider::Outlook.folder(&Folder::Trash), "Deleted Items");
