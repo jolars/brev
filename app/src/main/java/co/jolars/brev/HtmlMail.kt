@@ -95,10 +95,12 @@ html body blockquote {margin-inline:0;padding-inline-start:12px;border-inline-st
 internal class MailHtml private constructor(private val markup: String, val remoteImages: Boolean) {
     fun document(images: Boolean, dark: Boolean = false): String {
         val sources = if (images) "data: https:" else "data:"
+        // Leave the initial scale to WebView's overview mode. A fixed scale clips
+        // desktop-width tables, while device-width keeps responsive mail at 1:1.
         return """<!doctype html><html><head>
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $sources; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
         <meta name="referrer" content="no-referrer">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width">
         <style>body{margin:0;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>
         ${if(dark)darkReaderStyle else ""}
         </head><body>$markup</body></html>"""

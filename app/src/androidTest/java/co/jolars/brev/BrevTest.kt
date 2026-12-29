@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Text
@@ -18,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -309,6 +311,33 @@ class BrevTest {
         ui.onNodeWithText("Block images from this sender").performClick()
         ui.onNodeWithText("Blocked").assertIsDisplayed()
         ui.onNodeWithText("Show images").assertIsDisplayed()
+    }
+
+    @Test
+    fun fixedWidthEmailFitsBothEdgesOfTheReader() {
+        val message = runBlocking {
+            MessageBody(
+                    "Fallback",
+                    """
+                <table width="640" cellspacing="0" cellpadding="0" style="table-layout:fixed;height:180px">
+                <tr><td style="background:#00ff00">Left</td><td style="background:#0000ff">Right</td></tr>
+                </table>
+            """,
+                )
+                .prepareReader()
+        }
+        val state = MessageDisplay().apply { originalColors = true }
+        ui.setContent {
+            Box(Modifier.width(280.dp).height(160.dp).testTag("html-card")) {
+                MessageContent(message, state)
+            }
+        }
+        ui.waitUntil(5000) {
+            val pixels = ui.onNodeWithTag("html-card").captureToImage().toPixelMap()
+            val left = pixels[pixels.width / 4, pixels.height / 8]
+            val right = pixels[pixels.width * 3 / 4, pixels.height / 8]
+            left.green > 0.9f && left.blue < 0.1f && right.blue > 0.9f && right.green < 0.1f
+        }
     }
 
     @Test

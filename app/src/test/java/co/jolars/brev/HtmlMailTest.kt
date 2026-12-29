@@ -7,6 +7,23 @@ import org.junit.Test
 
 class HtmlMailTest {
     @Test
+    fun senderViewportCannotForceWideMailToOpenZoomedIn() {
+        val mail =
+            MailHtml.prepare(
+                """<meta name="viewport" content="width=640, initial-scale=1, user-scalable=no">
+            <table width="640"><tr><td>Newsletter</td></tr></table>"""
+            )!!
+        for (dark in listOf(false, true)) {
+            val page = Jsoup.parse(mail.document(images = false, dark = dark))
+            assertEquals(
+                "width=device-width",
+                page.select("meta[name=viewport]").single().attr("content"),
+            )
+            assertEquals("640", page.select("table").single().attr("width"))
+        }
+    }
+
+    @Test
     fun readerSelectsTheFinalRepresentationBeforeDisplay() = runBlocking {
         val ready = MessageBody("Fallback", "<p>Formatted</p>").prepareReader()
         assertTrue(ready.display!!.document(false).contains("Formatted"))
