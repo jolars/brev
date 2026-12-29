@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.1](https://github.com/jolars/brev/compare/v0.15.0...v0.15.1) (2026-12-29)
+
+### Bug Fixes
+
+- keep mailboxes interactive during pull-to-refresh ([`28794aa`](https://github.com/jolars/brev/commit/28794aa897b7cb936046ae6e4cdbed1e8aa5d232))
+
 ## [0.15.0](https://github.com/jolars/brev/compare/v0.14.1...v0.15.0) (2026-12-29)
 
 ### Features
