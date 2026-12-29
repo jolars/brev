@@ -636,6 +636,8 @@ class BrevTest {
         ui.onNodeWithText("Body 1").assertDoesNotExist()
         val header = ui.onNodeWithText("Me to Ada")
         val collapsed = header.fetchSemanticsNode().boundsInRoot
+        assertTrue(ui.onNodeWithText("Bob").fetchSemanticsNode().boundsInRoot.top < collapsed.top)
+        assertTrue(collapsed.top < ui.onNodeWithText("Ada").fetchSemanticsNode().boundsInRoot.top)
         header.performClick()
         waitFor("Body 3")
         ui.onNodeWithText("ada@example.org").assertIsDisplayed()

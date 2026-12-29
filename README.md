@@ -34,10 +34,10 @@ Quoted filter values still require an exact phrase. Fuzzy search is off by
 default.
 
 **Conversation view** groups replies within each account using the messages'
-reply headers. Open a conversation to read it in chronological order, including
-synced replies from Sent. The newest message and unread messages open expanded.
-Tap a sender to expand or collapse a message. To list messages individually,
-turn off **Conversation view** in **Settings**.
+reply headers. Open a conversation to read it newest first, including synced
+replies from Sent. The newest message and unread messages open expanded. Tap a
+sender to expand or collapse a message. To list messages individually, turn off
+**Conversation view** in **Settings**.
 
 Each row shows the sender and date, a one-line subject, and a preview of the
 latest message if its body is saved on your phone. Unread mail has a dot to the

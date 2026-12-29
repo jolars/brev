@@ -566,7 +566,7 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
                 )
             }
         }
-        items(session.messages, key = { it.key }) { item ->
+        items(session.messages.asReversed(), key = { it.key }) { item ->
             val state = session.display(item, model.imageTrust.allows(item))
             ReaderMessage(model, session, item, state, multiple)
         }
