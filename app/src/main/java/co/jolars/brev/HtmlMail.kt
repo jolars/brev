@@ -1,6 +1,8 @@
 package co.jolars.brev
 
+import android.content.Context
 import android.content.Intent
+import android.view.MotionEvent
 import android.webkit.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -279,7 +281,7 @@ internal fun MessageContent(
 @Composable
 private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: () -> Unit) {
     val viewContext = androidx.compose.ui.platform.LocalContext.current
-    val web = remember { runCatching { WebView(viewContext) }.getOrNull() }
+    val web = remember { runCatching { ReaderWebView(viewContext) }.getOrNull() }
     if (web == null) {
         LaunchedEffect(Unit) { fail() }
     } else {
@@ -308,6 +310,7 @@ private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: ()
                     builtInZoomControls = true
                     displayZoomControls = false
                 }
+                web.isVerticalScrollBarEnabled = false
                 CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
                 web.setDownloadListener { _, _, _, _, _ -> }
                 web.webViewClient =
@@ -379,5 +382,34 @@ private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: ()
             },
             onRelease = { it.destroy() },
         )
+    }
+}
+
+private class ReaderWebView(context: Context) : WebView(context) {
+    private var pinching = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> pinching = false
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                pinching = true
+                super.requestDisallowInterceptTouchEvent(true)
+            }
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (
+            event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            pinching = false
+            super.requestDisallowInterceptTouchEvent(false)
+        }
+        return handled
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        // Let the reader's LazyColumn intercept vertical drags over the HTML.
+        // Keep the entire gesture in WebView once a second finger goes down.
+        super.requestDisallowInterceptTouchEvent(disallowIntercept && pinching)
     }
 }

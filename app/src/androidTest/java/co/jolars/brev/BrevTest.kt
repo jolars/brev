@@ -348,8 +348,9 @@ class BrevTest {
         }
         val show = mutableStateOf(false)
         val state = MessageDisplay().apply { originalColors = true }
+        val readerScroll = LazyListState()
         ui.setContent {
-            LazyColumn {
+            LazyColumn(state = readerScroll) {
                 item { Box(Modifier.fillMaxWidth().height(64.dp).background(Color.Red)) }
                 item { if (show.value) MessageContent(message, state) }
             }
@@ -363,6 +364,10 @@ class BrevTest {
             val body = pixels[x, pixels.height / 2]
             body.green > 0.9f && body.red < 0.1f
         }
+        ui.onNode(hasScrollToIndexAction()).performTouchInput {
+            swipe(Offset(width / 2f, height * 0.7f), Offset(width / 2f, height * 0.3f))
+        }
+        ui.waitUntil(5000) { readerScroll.firstVisibleItemIndex > 0 }
     }
 
     @Test
