@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.0](https://github.com/jolars/brev/compare/v0.13.0...v0.14.0) (2026-12-29)
+
+### Features
+
+- configure special folders per account with automatic IMAP detection ([`78ef3d3`](https://github.com/jolars/brev/commit/78ef3d3341108ca304233e97cf5449177d3d5fe8))
+- add a Spam folder shortcut to the message list ([`d11db4f`](https://github.com/jolars/brev/commit/d11db4fa3263d81c13febab4d1932694ce9959a5))
+- show the newest message first in the conversation reader ([`95b3312`](https://github.com/jolars/brev/commit/95b3312cd4624e31cd093245d5d05a19f07b8b66))
+
+### Bug Fixes
+
+- spread mailbox shortcuts across the toolbar width ([`38512cc`](https://github.com/jolars/brev/commit/38512ccf07b90b30d154cd6a449ebbcad097637b))
+- unify light and dark reader layouts under a shared Material theme ([`7389e5f`](https://github.com/jolars/brev/commit/7389e5ffe0aab9715e257aaa1a43217747ef30f7))
+
 ## [0.13.0](https://github.com/jolars/brev/compare/v0.12.1...v0.13.0) (2026-12-28)
 
 ### Features
