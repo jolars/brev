@@ -149,11 +149,16 @@ class BrevTest {
             ui.onAllNodesWithTag("message-divider").onFirst().fetchSemanticsNode().boundsInRoot
         assertEquals(row.left, divider.left, 0f)
         assertEquals(row.right, divider.right, 0f)
-        val inbox = ui.onNodeWithText("Inbox").getUnclippedBoundsInRoot()
-        val trash = ui.onNodeWithText("Trash").getUnclippedBoundsInRoot()
-        val mailbox = ui.onNodeWithText("two@example.org Inbox").getUnclippedBoundsInRoot()
-        if (trash.right - inbox.left + 36.dp <= mailbox.right - mailbox.left) {
-            assertEquals((inbox.left - mailbox.left).value, (mailbox.right - trash.right).value, 1f)
+        val buttons = Folder.entries.map { ui.onNodeWithText(it.label).getUnclippedBoundsInRoot() }
+        val menu = ui.onNodeWithContentDescription("Mailboxes").getUnclippedBoundsInRoot()
+        val settings = ui.onNodeWithContentDescription("Settings").getUnclippedBoundsInRoot()
+        fun midpoint(bounds: androidx.compose.ui.unit.DpRect) =
+            (bounds.left + bounds.right).value / 2
+        if (buttons.last().right <= settings.right + 5.dp) {
+            assertEquals(midpoint(menu), midpoint(buttons.first()), 1f)
+            assertEquals(midpoint(settings), midpoint(buttons.last()), 1f)
+            val gaps = buttons.zipWithNext { left, right -> (right.left - left.right).value }
+            assertTrue(gaps.max() - gaps.min() <= 1f)
         }
         ui.onNodeWithText("two@example.org").assertDoesNotExist()
         ui.onNodeWithContentDescription("Mailboxes").performClick()

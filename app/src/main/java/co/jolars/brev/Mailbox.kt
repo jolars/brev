@@ -278,34 +278,24 @@ fun Inbox(
                     }
                 }
             Row(
-                Modifier.align(Alignment.CenterHorizontally)
-                    .horizontalScroll(key(model.folder.custom) { rememberScrollState() })
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth()
+                    .horizontalScroll(key(model.folder.custom) { rememberScrollState() }),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 val shortcuts =
                     if (model.folder.custom) listOf(model.folder) + Folder.entries
                     else Folder.entries
                 shortcuts.forEach { folder ->
-                    FilterChip(
+                    FolderButton(
+                        folder,
                         selected =
                             if (search) folder in model.search.folders else model.folder == folder,
                         enabled = enabled && !selecting,
-                        label = {
-                            Text(
-                                folder.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 180.dp),
-                            )
-                        },
-                        onClick = {
-                            focus.clearFocus()
-                            if (search) model.filterSearch(folder)
-                            else model.refresh(target = folder)
-                        },
-                        shape = CircleShape,
-                    )
+                    ) {
+                        focus.clearFocus()
+                        if (search) model.filterSearch(folder) else model.refresh(target = folder)
+                    }
                 }
             }
             PullToRefreshBox(
@@ -473,6 +463,36 @@ fun Inbox(
                         }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FolderButton(folder: Folder, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val label = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        // Center the outer buttons at the same inset as the 48 dp toolbar controls.
+        modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 56.dp),
+        shape = CircleShape,
+        border = FilterChipDefaults.filterChipBorder(enabled, selected),
+        color = if (selected) colors.secondaryContainer else Color.Transparent,
+        contentColor = if (enabled) label else colors.onSurface.copy(alpha = 0.38f),
+    ) {
+        Box(
+            Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                folder.label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 180.dp),
+            )
         }
     }
 }
