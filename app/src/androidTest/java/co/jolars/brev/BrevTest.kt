@@ -350,9 +350,18 @@ class BrevTest {
         val state = MessageDisplay().apply { originalColors = true }
         val readerScroll = LazyListState()
         ui.setContent {
-            LazyColumn(state = readerScroll) {
-                item { Box(Modifier.fillMaxWidth().height(64.dp).background(Color.Red)) }
-                item { if (show.value) MessageContent(message, state) }
+            ZoomableReaderPage(state) {
+                LazyColumn(state = readerScroll) {
+                    item {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(64.dp)
+                                .background(Color.Red)
+                                .testTag("reader-header")
+                        )
+                    }
+                    item { if (show.value) MessageContent(message, state) }
+                }
             }
         }
         ui.runOnIdle { show.value = true }
@@ -364,6 +373,21 @@ class BrevTest {
             val body = pixels[x, pixels.height / 2]
             body.green > 0.9f && body.red < 0.1f
         }
+        val header = ui.onNodeWithTag("reader-header")
+        val originalHeight = header.fetchSemanticsNode().boundsInRoot.height
+        ui.onRoot().performTouchInput {
+            val y = height * 0.45f
+            down(0, Offset(width * 0.4f, y))
+            down(1, Offset(width * 0.6f, y))
+            for (step in 1..5) {
+                val distance = width * (0.1f + step * 0.025f)
+                moveTo(0, Offset(center.x - distance, y))
+                moveTo(1, Offset(center.x + distance, y))
+            }
+            up(1)
+            up(0)
+        }
+        assertTrue(header.fetchSemanticsNode().boundsInRoot.height > originalHeight * 1.4f)
         ui.onNode(hasScrollToIndexAction()).performTouchInput {
             swipe(Offset(width / 2f, height * 0.7f), Offset(width / 2f, height * 0.3f))
         }
@@ -875,7 +899,14 @@ class BrevTest {
         }
         ui.runOnIdle { assertTrue(moves.isEmpty()) }
         for (delete in listOf(true, false)) {
-            inbox.performTouchInput { if (delete) swipeLeft() else swipeRight() }
+            inbox.performTouchInput {
+                val start = if (delete) centerRight else centerLeft
+                val direction = if (delete) -1 else 1
+                down(start)
+                moveTo(start + Offset(width * 0.55f * direction, 0f))
+                moveTo(start + Offset(width * 0.6f * direction, height * 2f))
+                up()
+            }
             waitFor(if (delete) "Moved to Trash" else "Archived")
             inbox.assertDoesNotExist()
             ui.onNodeWithText("Undo").assertIsDisplayed().performClick()

@@ -78,19 +78,23 @@ private fun SwipeOptions(label: String, current: SwipeAction, choose: (SwipeActi
 // drift later in the same gesture must never turn it into a mailbox action.
 internal class SwipeGesture(private val slop: Float) {
     private var direction = 0f
+    val started
+        get() = direction != 0f
+
     var cancelled = false
         private set
 
     fun update(x: Float, y: Float): Float {
         if (cancelled) return 0f
-        if (abs(y) >= slop && abs(x) < 2 * abs(y)) cancelled = true
-        if (direction * x < 0) cancelled = true
-        if (cancelled) return 0f
-        if (direction == 0f) {
+        if (!started) {
+            if (abs(y) >= slop && abs(x) < 2 * abs(y)) {
+                cancelled = true
+                return 0f
+            }
             if (abs(x) < 2 * slop) return 0f
             direction = if (x < 0) -1f else 1f
         }
-        return direction * (abs(x) - 2 * slop).coerceAtLeast(0f)
+        return direction * (direction * x - 2 * slop).coerceAtLeast(0f)
     }
 
     fun commits(x: Float, width: Int) = !cancelled && direction * x >= width * 0.45f && width > 0
@@ -157,7 +161,7 @@ internal fun SwipeRow(
                             if (offsetX != 0f && settings.action(letter.folder, offsetX) == null)
                                 break
                             drag = offsetX
-                            if (drag != 0f) change.consume()
+                            if (gesture.started) change.consume()
                             else if (
                                 awaitPointerEvent(PointerEventPass.Final).changes.any {
                                     it.isConsumed

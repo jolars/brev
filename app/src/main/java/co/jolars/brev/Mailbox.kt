@@ -3,6 +3,7 @@ package co.jolars.brev
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -573,24 +574,25 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
                 model.trustImages(letter.owner, sender, allow)
             }
     }
-    MailColumn(
-        Modifier.fillMaxSize().padding(horizontal = 8.dp),
-        variableHeights = true,
-        contentPadding = PaddingValues(top = 12.dp, bottom = inset + 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            SelectionContainer {
-                Text(
-                    letter.title,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                )
+    ZoomableReaderPage(session) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = inset + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                SelectionContainer {
+                    Text(
+                        letter.title,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
             }
-        }
-        items(session.messages.asReversed(), key = { it.key }) { item ->
-            val state = session.display(item, model.imageTrust.allows(item))
-            ReaderMessage(model, session, item, state, multiple)
+            items(session.messages.asReversed(), key = { it.key }) { item ->
+                val state = session.display(item, model.imageTrust.allows(item))
+                ReaderMessage(model, session, item, state, multiple)
+            }
         }
     }
 }

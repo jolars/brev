@@ -185,10 +185,19 @@ class MailTest {
                 assertEquals(0f, gesture.update(240f * x, 40f), 0f)
                 assertFalse(gesture.commits(240f * x, 400))
             }
-            val drift = SwipeGesture(10f)
-            drift.update(40f * x, 2f)
-            drift.update(200f * x, 130f)
-            assertFalse(drift.commits(200f * x, 400))
+        }
+    }
+
+    @Test
+    fun startedSwipeContinuesWhenTheFingerDriftsAcrossRows() {
+        for (direction in listOf(-1f, 1f)) {
+            val gesture = SwipeGesture(10f)
+            assertEquals(20f * direction, gesture.update(40f * direction, 2f), 0f)
+            assertEquals(180f * direction, gesture.update(200f * direction, 250f), 0f)
+            assertTrue(gesture.commits(200f * direction, 400))
+            assertEquals(0f, gesture.update(-40f * direction, 250f), 0f)
+            assertEquals(220f * direction, gesture.update(240f * direction, 250f), 0f)
+            assertTrue(gesture.commits(240f * direction, 400))
         }
     }
 
