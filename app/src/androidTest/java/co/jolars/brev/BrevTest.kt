@@ -833,16 +833,32 @@ class BrevTest {
         ui.onNodeWithText("Re: Plan").performClick()
         waitFor("Body 2")
         ui.onNodeWithText("Body 1").assertDoesNotExist()
-        val header = ui.onNodeWithText("Me to Ada")
+        val header = ui.onNodeWithText("To Ada")
+        val collapsedState =
+            SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "Collapsed",
+            )
+        val expandedState =
+            SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "Expanded",
+            )
+        header.assert(collapsedState)
+        ui.onNodeWithText("B", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("ada@example.org").assertIsDisplayed()
         val collapsed = header.fetchSemanticsNode().boundsInRoot
         assertTrue(ui.onNodeWithText("Bob").fetchSemanticsNode().boundsInRoot.top < collapsed.top)
         assertTrue(collapsed.top < ui.onNodeWithText("Ada").fetchSemanticsNode().boundsInRoot.top)
         header.performClick()
         waitFor("Body 3")
+        header.assert(expandedState)
         ui.onNodeWithText("ada@example.org").assertIsDisplayed()
         assertEquals(collapsed, header.fetchSemanticsNode().boundsInRoot)
         header.performClick()
-        ui.onNodeWithText("ada@example.org").assertDoesNotExist()
+        header.assert(collapsedState)
+        ui.onNodeWithText("ada@example.org").assertIsDisplayed()
+        ui.onNodeWithText("Body 3").assertIsDisplayed()
         assertEquals(collapsed, header.fetchSemanticsNode().boundsInRoot)
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithContentDescription("Settings").performClick()

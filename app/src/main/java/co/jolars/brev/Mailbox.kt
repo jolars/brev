@@ -500,8 +500,8 @@ private fun FolderButton(folder: Folder, selected: Boolean, enabled: Boolean, on
 }
 
 @Composable
-private fun SenderHeader(letter: Letter) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun SenderHeader(letter: Letter, modifier: Modifier) {
+    Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(42.dp).background(letter.senderColor, CircleShape),
             contentAlignment = Alignment.Center,
@@ -519,21 +519,24 @@ private fun SenderHeader(letter: Letter) {
                     Modifier.weight(1f, fill = false),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (letter.seen) FontWeight.Medium else FontWeight.Bold,
                     fontSize = 16.sp,
                 )
                 Text(
                     date(letter.time, true),
                     Modifier.padding(start = 8.dp),
+                    maxLines = 1,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (letter.name.isNotBlank())
+            if (letter.name.isNotBlank() && letter.address.isNotBlank())
                 Text(
                     letter.address,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
         }
     }
@@ -544,7 +547,6 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
     val session = model.reader ?: return
     val multiple = session.messages.size > 1
     val members = session.messages.filter { it.folder == session.conversation.anchor.folder }
-    val display = session.display(letter, model.imageTrust.allows(letter))
     val back = { model.closeReader() }
     BackHandler { back() }
     Row(
@@ -563,16 +565,6 @@ fun Reader(model: MailModel, letter: Letter, inset: Dp) {
                 model.move(members, SwipeAction.Delete)
             }
         }
-        if (!multiple)
-            MessageFormatMenu(
-                model.body,
-                display,
-                letter.imageSender,
-                !model.busy,
-                actions = { close -> ReadStatusOption(model, letter, close) },
-            ) { sender, allow ->
-                model.trustImages(letter.owner, sender, allow)
-            }
     }
     ZoomableReaderPage(session) {
         LazyColumn(
@@ -630,47 +622,30 @@ private fun ReaderMessage(
                 MaterialTheme.colorScheme.surfaceContainerLowest,
                 MaterialTheme.shapes.large,
             )
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = if (multiple) 8.dp else 16.dp,
-                bottom = if (expanded) 16.dp else 8.dp,
-            )
+            .padding(16.dp)
     ) {
-        if (multiple) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f)
-                        .clickable { session.expanded[key] = !expanded }
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (expanded) Icons.Default.KeyboardArrowUp
-                        else Icons.Default.KeyboardArrowDown,
-                        if (expanded) "Collapse message" else "Expand message",
-                    )
-                    Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                        Text(
-                            if (letter.folder == Folder.Sent) "Me to " + letter.sender
-                            else letter.sender,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (letter.seen) FontWeight.Medium else FontWeight.Bold,
-                        )
-                        Text(
-                            date(letter.time, true),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                MessageFormatMenu(
-                    message,
-                    display,
-                    letter.imageSender,
-                    !model.busy,
-                    actions = { close ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val header = Modifier.weight(1f)
+            SenderHeader(
+                letter,
+                if (multiple)
+                    header
+                        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                        .clickable(
+                            onClickLabel = if (expanded) "Collapse message" else "Expand message"
+                        ) {
+                            session.expanded[key] = !expanded
+                        }
+                else header,
+            )
+            MessageFormatMenu(
+                message,
+                display,
+                letter.imageSender,
+                !model.busy,
+                actions = { close ->
+                    ReadStatusOption(model, letter, close)
+                    if (multiple) {
                         @Composable
                         fun Option(title: String, enabled: Boolean = true, action: () -> Unit) {
                             DropdownMenuItem(
@@ -694,24 +669,34 @@ private fun ReaderMessage(
                                     date(letter.time, true),
                                 )
                         }
-                        ReadStatusOption(model, letter, close)
                         for (action in
                             SwipeAction.entries.filter { it.availableIn(letter.folder) }) {
                             Option(action.name) { model.move(listOf(letter), action) }
                         }
-                    },
-                ) { sender, allow ->
-                    model.trustImages(letter.owner, sender, allow)
-                }
+                    }
+                },
+            ) { sender, allow ->
+                model.trustImages(letter.owner, sender, allow)
             }
-            if (expanded && letter.name.isNotBlank() && letter.address.isNotBlank())
+        }
+        if (!expanded) {
+            val cached by
+                produceState(model.cachedPreview(letter), key) {
+                    model.previews(letter).collect { value = it }
+                }
+            val preview =
+                message?.message?.text?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: cached
+            if (!preview.isNullOrBlank()) {
                 Text(
-                    letter.address,
-                    Modifier.padding(start = 30.dp),
-                    fontSize = 13.sp,
+                    preview,
+                    Modifier.padding(start = 54.dp, top = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-        } else SenderHeader(letter)
+            }
+        }
         if (expanded) {
             SelectionContainer {
                 Column {
