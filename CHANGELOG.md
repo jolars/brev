@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.2](https://github.com/jolars/brev/compare/v0.15.1...v0.15.2) (2026-12-30)
+
+### Bug Fixes
+
+- keep row swipes active and zoom the whole reader page ([`feb8888`](https://github.com/jolars/brev/commit/feb8888b9d1005586ce47805a25273a436a7e03e))
+
 ## [0.15.1](https://github.com/jolars/brev/compare/v0.15.0...v0.15.1) (2026-12-29)
 
 ### Bug Fixes
