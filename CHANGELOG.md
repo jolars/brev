@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.3](https://github.com/jolars/brev/compare/v0.15.2...v0.15.3) (2026-12-30)
+
+### Bug Fixes
+
+- unify single-message and thread reader headers ([`eae6c4f`](https://github.com/jolars/brev/commit/eae6c4f4ffe2949679c30b3126d0bdb315fd0f0e))
+
 ## [0.15.2](https://github.com/jolars/brev/compare/v0.15.1...v0.15.2) (2026-12-30)
 
 ### Bug Fixes
