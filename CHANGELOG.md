@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.4](https://github.com/jolars/brev/compare/v0.15.3...v0.15.4) (2026-12-31)
+
+### Performance Improvements
+
+- prefetch bodies for newly fetched mail ([`a34cef6`](https://github.com/jolars/brev/commit/a34cef6da7518c08ba495c8101dbae605953e0cc))
+
 ## [0.15.3](https://github.com/jolars/brev/compare/v0.15.2...v0.15.3) (2026-12-30)
 
 ### Bug Fixes
