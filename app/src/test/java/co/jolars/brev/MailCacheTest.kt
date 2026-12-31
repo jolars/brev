@@ -217,6 +217,19 @@ class MailCacheTest {
     }
 
     @Test
+    fun prefetchSelectsOnlyUncachedBodiesFromTheRequestedHeaders() {
+        val store = cache()
+        store.put("a", Folder.Inbox, page(1..3))
+        val cached = store.local("a", Folder.Inbox)!!.letters.first { it.uid == 2L }
+        store.body(cached, Retention.All, MessageBody("Saved"))
+
+        val recent = setOf(2L, 3L, 999L)
+        val pending = store.pending("a", Folder.Inbox, Retention.All, recent)!!.second
+        assertEquals(listOf(3L), pending.map { it.uid })
+        assertNull(store.pending("a", Folder.Inbox, Retention.OnDemand, recent))
+    }
+
+    @Test
     fun upgradesOnlyInvitesAndPrunesDetailsWithTheBody() {
         val store = cache()
         val data = page(1..2)

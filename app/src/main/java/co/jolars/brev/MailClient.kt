@@ -36,6 +36,7 @@ internal class MailClient(
     private val cache = store.cache
     private val disk = Mutex()
     private val syncing = Mutex()
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val moveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writing = Mutex()
     private val drains = mutableMapOf<String, Mutex>()
@@ -185,8 +186,10 @@ internal class MailClient(
         val data = request(account, listRequest(Folder.Inbox, 0), false)
         val page = Page.parse(account.key, Folder.Inbox, data)
         val previous = accounts.find { it.key == account.key && it.provider == account.provider }
-        replace(account.key, previous?.let { account.updated(folders = it.folders) } ?: account)
+        val saved = previous?.let { account.updated(folders = it.folders) } ?: account
+        replace(account.key, saved)
         onDisk { runCatching { put(account.key, Folder.Inbox, data) } }
+        queuePrefetch(account.key, Folder.Inbox, page, saved.folders[Folder.Inbox])
         return page
     }
 
@@ -474,14 +477,26 @@ internal class MailClient(
     }
 
     suspend fun read(letter: Letter): MessageBody {
-        val cached = onDisk {
+        suspend fun cached() = onDisk {
             runCatching { body(letter, settings.bodies(letter.owner)) }.getOrNull()
         }
-        if (cached != null)
-            return if (cached.files.isEmpty()) cached.copy(files = letter.files) else cached
-        val data = call(letter.owner, letter.request("open"))
-        val text = withContext(Dispatchers.Default) { MessageBody.parse(data) }
-        cacheBody(letter, text)
+        fun withFiles(body: MessageBody) =
+            if (body.files.isEmpty()) body.copy(files = letter.files) else body
+        val cached = cached()
+        if (cached != null) return withFiles(cached)
+        val text =
+            lock(letter.owner).withLock {
+                // A body prefetch may have finished while the reader waited for this account.
+                cached()?.let {
+                    return withFiles(it)
+                }
+                val data =
+                    request(accounts.first { it.key == letter.owner }, letter.request("open"))
+                withContext(Dispatchers.Default) { MessageBody.parse(data) }
+                    .also {
+                        cacheBody(letter, it)
+                    }
+            }
         // A failed calendar fetch can retry on a later open, never twice on this one.
         return if (!text.calendarChecked && text.files.calendarPart() != null)
             text.copy(calendarChecked = true)
@@ -498,17 +513,44 @@ internal class MailClient(
         before: Int,
         scheduled: FetchInterval? = null,
         notify: Boolean = false,
-    ): Page =
-        lock(key).withLock {
-            val account = accounts.first { it.key == key }
-            if (scheduled != null && settings.interval(key) != scheduled)
-                throw MailFailure("Schedule changed.")
-            val response = request(account, listRequest(folder, before))
-            val page = Page.parse(key, folder, response)
-            onDisk { runCatching { put(key, folder, response, newest = before == 0) } }
-            if (scheduled != null || notify) updates.emit(key to folder)
-            page
+    ): Page {
+        val (page, mapping) =
+            lock(key).withLock {
+                val account = accounts.first { it.key == key }
+                if (scheduled != null && settings.interval(key) != scheduled)
+                    throw MailFailure("Schedule changed.")
+                val response = request(account, listRequest(folder, before))
+                val page = Page.parse(key, folder, response)
+                onDisk { runCatching { put(key, folder, response, newest = before == 0) } }
+                if (scheduled != null || notify) updates.emit(key to folder)
+                page to account.folders[folder]
+            }
+        if (
+            before == 0 && page.letters.isNotEmpty() && settings.bodies(key) != Retention.OnDemand
+        ) {
+            if (scheduled != null) prefetchBodies(key, folder, page, mapping)
+            else queuePrefetch(key, folder, page, mapping)
         }
+        return page
+    }
+
+    private fun queuePrefetch(key: String, folder: Folder, page: Page, mapping: Folder?) {
+        if (!background || page.letters.isEmpty() || settings.bodies(key) == Retention.OnDemand)
+            return
+        prefetchScope.launch { prefetchBodies(key, folder, page, mapping) }
+    }
+
+    private suspend fun prefetchBodies(key: String, folder: Folder, page: Page, mapping: Folder?) {
+        val validity = page.letters.first().validity
+        val uids = page.letters.mapTo(hashSetOf()) { it.uid }
+        try {
+            syncBodies(key, folder, mapping, uids, validity)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The headers are available even if these bodies need a later retry.
+        }
+    }
 
     private suspend fun syncHeaders(key: String, folder: Folder) {
         fun payload(op: String) = JSONObject().put("op", op).put("folder", folder.name)
@@ -540,13 +582,24 @@ internal class MailClient(
         if (missing.size > 256) updates.emit(key to folder)
     }
 
-    private suspend fun syncBodies(key: String, folder: Folder) {
-        val mapping = accounts.first { it.key == key }.folders[folder]
-        val (validity, targets) = onDisk { pending(key, folder, settings.bodies(key)) } ?: return
+    private suspend fun syncBodies(
+        key: String,
+        folder: Folder,
+        mapping: Folder? = accounts.first { it.key == key }.folders[folder],
+        uids: Set<Long>? = null,
+        expectedValidity: Long? = null,
+    ) {
+        val (validity, targets) =
+            onDisk { pending(key, folder, settings.bodies(key), uids) } ?: return
+        if (expectedValidity != null && validity != expectedValidity) return
         for (batch in batches(targets)) {
             lock(key).withLock {
-                if (accounts.first { it.key == key }.folders[folder] != mapping) return
-                val keep = batch.filter { settings.bodies(key).includes(it.date) }
+                val account = accounts.firstOrNull { it.key == key } ?: return
+                if (account.folders[folder] != mapping) return
+                val batchUids = batch.mapTo(hashSetOf()) { it.uid }
+                val (currentValidity, keep) =
+                    onDisk { pending(key, folder, settings.bodies(key), batchUids) } ?: return
+                if (currentValidity != validity) return
                 if (keep.isEmpty()) return@withLock
                 val payload =
                     JSONObject()
@@ -554,7 +607,7 @@ internal class MailClient(
                         .put("folder", folder.name)
                         .put("validity", validity)
                         .put("uids", JSONArray(keep.map { it.uid }))
-                val texts = request(accounts.first { it.key == key }, payload)
+                val texts = request(account, payload)
                 onDisk { saveBodies(key, folder, validity, keep, texts, settings.bodies(key)) }
                 bodyUpdates.emit(keep.mapTo(hashSetOf()) { "$key/$folder/$validity/${it.uid}" })
             }

@@ -557,6 +557,63 @@ class BrevTest {
     }
 
     @Test
+    fun fetchingNewHeadersCachesEligibleBodiesBeforeFirstOpen() {
+        val store = AccountStore(app, "prefetch-test")
+        val account = Account(Provider.Fastmail, "prefetch@example.org", "prefetch", "fake")
+        store.cache.remove(account.key)
+        store.save(listOf(account))
+        store.saveFetch(FetchSettings(FetchInterval.Hour, retention = Retention.Month))
+        val today = System.currentTimeMillis() / 1000
+        val requests = CopyOnWriteArrayList<String>()
+        val client =
+            MailClient(
+                app,
+                store,
+                { _, _, request ->
+                    val op = request.getString("op")
+                    requests.add(op)
+                    when (op) {
+                        "list" ->
+                            JSONObject(
+                                """{"before":0,"messages":[
+                    {"uid":8,"validity":2,"date":$today,"subject":"New mail"},
+                    {"uid":7,"validity":2,"date":1,"subject":"Older mail"}
+                    ]}"""
+                            )
+                        "bodies" -> {
+                            assertEquals("[8]", request.getJSONArray("uids").toString())
+                            JSONObject(
+                                """{"8":{"body":"Available offline","html":"<p>Available offline</p>"}}"""
+                            )
+                        }
+                        else -> error("Unexpected request")
+                    }
+                },
+            )
+        try {
+            runBlocking(Dispatchers.Main) {
+                client.fetch(FetchInterval.Hour)
+                client.fetch(FetchInterval.Hour)
+                val newest = client.cached(account.key, Folder.Inbox)!!.letters.first()
+                assertEquals("Available offline", client.read(newest).text)
+                assertEquals(listOf("list", "bodies", "list"), requests.toList())
+
+                client.configure(
+                    FetchSettings(
+                        FetchInterval.Hour,
+                        bodyOverrides = mapOf(account.key to Retention.OnDemand),
+                    )
+                )
+                client.fetch(FetchInterval.Hour)
+                assertEquals(listOf("list", "bodies", "list", "list"), requests.toList())
+            }
+        } finally {
+            store.cache.remove(account.key)
+            store.save(emptyList())
+        }
+    }
+
+    @Test
     fun scheduledChecksUseOverridesAndRestoreEncryptedInboxHeaders() {
         val store = AccountStore(app, "fetch-test")
         val accounts =

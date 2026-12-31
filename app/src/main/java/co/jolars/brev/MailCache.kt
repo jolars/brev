@@ -342,32 +342,38 @@ internal class MailCache(
         }
     }
 
-    fun pending(key: String, folder: Folder, retention: Retention): Pair<Long, List<BodyTarget>>? {
+    fun pending(
+        key: String,
+        folder: Folder,
+        retention: Retention,
+        uids: Set<Long>? = null,
+    ): Pair<Long, List<BodyTarget>>? {
         val dir = current(key, folder) ?: return null
         if (retention == Retention.OnDemand) return null
-        val targets =
-            blocks(dir).flatMap { file ->
-                rows(file).mapNotNull { row ->
-                    val date = row.optLong("date")
-                    val uid = row.getLong("uid")
-                    if (!retention.includes(date)) return@mapNotNull null
-                    val file = bodyFile(dir, uid, date)
-                    if (file.exists()) {
-                        // Older bodies lack event details. Only revisit mail with an invitation.
-                        val files = row.optJSONArray("files")?.objects().orEmpty()
-                        if (
-                            files.isEmpty() ||
-                                files.map(Attachment::parse).calendarPart() == null ||
-                                runCatching {
-                                        read(file)?.let(MessageBody::decode)?.calendarChecked
-                                    }
-                                    .getOrNull() == true
-                        )
-                            return@mapNotNull null
-                    }
-                    BodyTarget(uid, date, row.optLong("size"))
+        val files = uids?.map { block(dir, it) }?.distinct() ?: blocks(dir)
+        val targets = files.flatMap { file ->
+            rows(file).mapNotNull { row ->
+                val date = row.optLong("date")
+                val uid = row.getLong("uid")
+                if (uids != null && uid !in uids) return@mapNotNull null
+                if (!retention.includes(date)) return@mapNotNull null
+                val file = bodyFile(dir, uid, date)
+                if (file.exists()) {
+                    // Older bodies lack event details. Only revisit mail with an invitation.
+                    val files = row.optJSONArray("files")?.objects().orEmpty()
+                    if (
+                        files.isEmpty() ||
+                            files.map(Attachment::parse).calendarPart() == null ||
+                            runCatching {
+                                    read(file)?.let(MessageBody::decode)?.calendarChecked
+                                }
+                                .getOrNull() == true
+                    )
+                        return@mapNotNull null
                 }
+                BodyTarget(uid, date, row.optLong("size"))
             }
+        }
         return dir.name.toLong() to targets
     }
 
