@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.0](https://github.com/jolars/brev/compare/v0.16.0...v0.17.0) (2027-01-01)
+
+### Features
+
+- autosave drafts and sync them with each account's IMAP Drafts folder ([`6456768`](https://github.com/jolars/brev/commit/6456768d9da773989f6945ce7f3e84c3b8550b2d))
+
 ## [0.16.0](https://github.com/jolars/brev/compare/v0.15.5...v0.16.0) (2027-01-01)
 
 ### Features
