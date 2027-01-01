@@ -62,6 +62,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        model.flushDraft()
+        super.onStop()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("mailRequestHandled", incoming == null)
         super.onSaveInstanceState(outState)
@@ -99,6 +104,15 @@ class MainActivity : ComponentActivity() {
                         )
                         return@LaunchedEffect
                     }
+                    val account = model.selected ?: model.accounts.first().key
+                    val message =
+                        try {
+                            request.mailDraft(account)
+                        } catch (_: IllegalArgumentException) {
+                            model.showNotice("Could not open this email link.")
+                            return@LaunchedEffect
+                        }
+                    model.startSharedDraft(message)
                     val files = request.sharedFiles()
                     if (
                         files.any { uri ->
@@ -116,14 +130,6 @@ class MainActivity : ComponentActivity() {
                         )
                         return@LaunchedEffect
                     }
-                    val account = model.selected ?: model.accounts.first().key
-                    model.draft =
-                        try {
-                            request.mailDraft(account)
-                        } catch (_: IllegalArgumentException) {
-                            model.showNotice("Could not open this email link.")
-                            return@LaunchedEffect
-                        }
                     if (files.isNotEmpty()) model.attach(files)
                 }
             }
@@ -169,6 +175,7 @@ internal fun Brev(model: MailModel) {
             !model.adding &&
             model.accounts.isNotEmpty() &&
             draft == null &&
+            !model.draftList &&
             message == null
     MailboxDrawer(model, mailbox) { openDrawer ->
         Surface(
@@ -216,6 +223,7 @@ internal fun Brev(model: MailModel) {
                         model.adding || model.accounts.isEmpty() -> AddAccount(model)
                         draft != null -> Composer(model, draft, inset)
                         message != null -> Reader(model, message, inset)
+                        model.draftList -> DraftList(model, inset)
                         settingsOpen -> Settings(model, inset) { settingsOpen = false }
                         else ->
                             positions.SaveableStateProvider(
@@ -246,7 +254,10 @@ internal fun Brev(model: MailModel) {
                         model.accountsLoaded &&
                             !model.adding &&
                             model.accounts.isNotEmpty() &&
-                            ((mailbox && selection.isEmpty()) || message != null || draft != null)
+                            ((mailbox && selection.isEmpty()) ||
+                                message != null ||
+                                draft != null ||
+                                model.draftList)
                     )
                         MailActions(model, draft, message)
                     SlidingNotice(model.sendWindow) { SendCountdown(it) }
@@ -322,8 +333,8 @@ private fun MailSnackbar(model: MailModel) {
                             TextButton(
                                 onClick = {
                                     if (move != null || model.notice === popup) {
-                                        if (model.notice === popup) model.notice = null
                                         undo()
+                                        if (model.notice === popup) model.notice = null
                                     }
                                 },
                                 colors =

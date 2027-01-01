@@ -9,9 +9,7 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.File
 import java.util.Base64
-import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import net.openid.appauth.AuthorizationResponse
@@ -153,10 +151,23 @@ internal constructor(
     var accountsLoaded by mutableStateOf(false)
         private set
 
-    internal var notice by mutableStateOf<MailNotice?>(null)
+    private val editorFiles = Any()
+    private val undoFiles = Any()
+    private var currentNotice by mutableStateOf<MailNotice?>(null)
+    internal var notice: MailNotice?
+        get() = currentNotice
+        set(value) {
+            currentNotice = value
+            drafts.retain(undoFiles, null)
+        }
 
     internal fun showNotice(text: String?, undo: (() -> Unit)? = null) {
         notice = text?.let { MailNotice(it, undo) }
+    }
+
+    private fun draftUndo(text: String, previous: Draft, undo: () -> Unit) {
+        showNotice(text, undo)
+        drafts.retain(undoFiles, previous)
     }
 
     var adding by mutableStateOf(false)
@@ -172,27 +183,174 @@ internal constructor(
     internal var opening by mutableStateOf(false)
         private set
 
+    internal val drafts
+        get() = client.drafts
+
+    internal var draftList by mutableStateOf(false)
+    internal var draftOwner by mutableStateOf<String?>(null)
+    private var draftKey = draftId()
+    private var discarding = false
+    private var changed by mutableStateOf(false)
+    private var failed by mutableStateOf(false)
+    private var localSave: Job? = null
+    private var upload: Job? = null
+    private var deadline: Job? = null
+    private var checkpoint: Job? = null
+
     private var currentDraft by mutableStateOf<Draft?>(null)
     var draft: Draft?
         get() = currentDraft
         set(value) {
             if (value != null) cancelFolderLoad()
-            if ((currentDraft == null) != (value == null)) notice = null
+            val old = currentDraft
+            drafts.retain(editorFiles, value)
+            if (old == null && value != null) notice = null
             currentDraft = value
+            if (value == null) {
+                cancelSaves()
+                draftKey = draftId()
+                changed = false
+                failed = false
+            } else if (old != null && old != value) draftEdited()
         }
 
-    internal fun discardDraft() {
-        val discarded = draft ?: return
+    internal val draftStatus: String?
+        get() {
+            if (failed) return "Could not save on this device"
+            val row = drafts.saved[draftKey]
+            if (row?.conflict == true) return "Draft changed elsewhere. Check both copies."
+            if (row == null && (!changed || draft?.empty() == true)) return null
+            if (row == null || row.message != draft?.restoreCopies(row.message)) return "Saving…"
+            if (!row.dirty && row.pending) return "Saved to Drafts · Cleanup pending"
+            if (drafts.errors.containsKey(draftKey)) return "Saved on this device · Sync failed"
+            return if (row.pending) "Saved on this device" else "Saved to Drafts"
+        }
+
+    private fun cancelSaves() {
+        localSave?.cancel()
+        checkpoint?.cancel()
+        deadline?.cancel()
+        upload?.cancel()
+        checkpoint = null
+        deadline = null
+    }
+
+    internal fun startSharedDraft(message: Draft) {
+        draft = message
+        if (!message.empty()) draftEdited()
+    }
+
+    internal fun draftEdited() {
+        changed = true
+        localSave?.cancel()
+        localSave = viewModelScope.launch {
+            delay(1000)
+            flushDraft(false)
+        }
+        if (checkpoint == null)
+            checkpoint = viewModelScope.launch {
+                delay(5000)
+                flushDraft(false)
+            }
+        upload?.cancel()
+        upload = viewModelScope.launch {
+            delay(10000)
+            flushDraft()
+        }
+        if (deadline == null)
+            deadline = viewModelScope.launch {
+                delay(60000)
+                flushDraft()
+            }
+    }
+
+    private suspend fun saveDraft(key: String, message: Draft) {
+        try {
+            drafts.save(key, message)
+            if (key == draftKey) failed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (key == draftKey) failed = true
+            throw MailFailure(
+                "Could not save this draft on the device. Keep the message open and try again."
+            )
+        }
+    }
+
+    internal fun flushDraft(sync: Boolean = true) {
+        val message = draft ?: return
+        if (!changed || discarding) return
+        val key = draftKey
+        if (sync) cancelSaves()
+        else {
+            checkpoint?.cancel()
+            checkpoint = null
+        }
+        drafts.checkpoint(key, message, sync) { success ->
+            if (key == draftKey) failed = !success
+        }
+    }
+
+    internal fun closeDraft() = work {
+        val message = draft ?: return@work
+        val key = draftKey
+        if (changed) {
+            saveDraft(key, message)
+            drafts.queue(key)
+        }
+        val saved = drafts.saved[key]
         draft = null
-        showNotice("Draft discarded") { draft = discarded }
+        if (saved != null)
+            showNotice(if (saved.dirty) "Draft saved on this device" else "Draft saved")
+    }
+
+    internal fun discardDraft() = work {
+        val key = draftKey
+        val discarded = draft?.restoreCopies(drafts.saved[key]?.message) ?: return@work
+        // A lifecycle checkpoint queued behind delete would re-create the row.
+        discarding = true
+        cancelSaves()
+        try {
+            drafts.retain(editorFiles, discarded)
+            drafts.delete(key)
+            draftUndo("Draft discarded", discarded) {
+                draft = discarded
+                draftEdited()
+            }
+            draft = null
+        } finally {
+            discarding = false
+            if (draftKey == key && changed) draftEdited()
+        }
+    }
+
+    internal fun openDraft(local: SavedDraft?, remote: RemoteDraft?) = work {
+        val entry = local?.let { drafts.saved[it.id] } ?: drafts.open(requireNotNull(remote))
+        if (drafts.saved[entry.id]?.deleted == false) {
+            draftKey = entry.id
+            draft = entry.message
+            if (entry.pending) drafts.queue(entry.id)
+        }
+    }
+
+    internal fun showDrafts(owner: String?) {
+        cancelFolderLoad()
+        draftList = true
+        draftOwner = owner
     }
 
     internal fun removeAttachment(updated: Draft) {
-        val previous = draft ?: return
-        draft = updated
-        showNotice("Attachment removed") {
-            draft = draft?.copy(files = previous.files, forwarded = previous.forwarded)
+        val previous = draft?.restoreCopies(drafts.saved[draftKey]?.message) ?: return
+        draftUndo("Attachment removed", previous) {
+            draft =
+                draft?.copy(
+                    files = previous.files,
+                    forwarded = previous.forwarded,
+                    forwardSource = previous.forwardSource,
+                )
         }
+        draft = updated
     }
 
     private var searchText by mutableStateOf("")
@@ -430,6 +588,8 @@ internal constructor(
     }
 
     override fun onCleared() {
+        drafts.retain(editorFiles, null)
+        drafts.retain(undoFiles, null)
         if (service.isInitialized()) auth.dispose()
     }
 
@@ -715,7 +875,7 @@ internal constructor(
         if (calendar != null) {
             val updated =
                 try {
-                    val file = retrieve(letter, calendar)
+                    val file = client.retrieve(letter, calendar)
                     try {
                         withContext(Dispatchers.IO) { text.withCalendar(file.readText()) }
                     } finally {
@@ -836,35 +996,9 @@ internal constructor(
 
     fun attach(uris: List<Uri>) = work {
         val current = draft ?: return@work
-        val files =
-            withContext(Dispatchers.IO) {
-                val added = uris.distinct().filterNot { uri -> current.files.any { it.uri == uri } }
-                if (added.size + current.files.size > 32)
-                    throw MailFailure("Choose at most 32 files.")
-                val all = current.files + added.map { app.selectedFile(it) }
-                if (all.sumOf { (it.size ?: 0L).coerceAtMost(UPLOAD_LIMIT + 1) } > UPLOAD_LIMIT)
-                    throw MailFailure("Attachments exceed 20 MiB.")
-                all
-            }
-        draft = current.copy(files = files)
-    }
-
-    private suspend fun retrieve(letter: Letter, attachment: Attachment): File {
-        val folder = File(app.cacheDir, "exports/${UUID.randomUUID()}")
-        val file = File(folder, safeName(attachment.name))
-        try {
-            withContext(Dispatchers.IO) { check(folder.mkdirs()) }
-            client.call(
-                letter.owner,
-                letter
-                    .request("attachment")
-                    .put("section", attachment.section)
-                    .put("destination", file.absolutePath),
-            )
-            return file
-        } catch (e: Exception) {
-            folder.deleteRecursively()
-            throw e
+        drafts.attach(current.files, uris) { files ->
+            draft = draft?.copy(files = files)
+            flushDraft(false)
         }
     }
 
@@ -874,7 +1008,7 @@ internal constructor(
         save: Uri? = null,
         share: Boolean = false,
     ) = work {
-        val file = retrieve(letter, attachment)
+        val file = client.retrieve(letter, attachment)
         if (save == null) {
             if (reader?.contains(letter) == true) app.exportFile(file, attachment, share)
             else file.parentFile?.deleteRecursively()
@@ -900,7 +1034,7 @@ internal constructor(
         val inline = mutableMapOf<String, String>()
         for (image in images) {
             if (reader?.contains(letter) != true) return@work
-            val file = retrieve(letter, image)
+            val file = client.retrieve(letter, image)
             try {
                 inline[image.cid] =
                     withContext(Dispatchers.IO) {
@@ -948,34 +1082,24 @@ internal constructor(
                 sendWindow = null
             }
         }
+        val key = draftKey
+        if (changed) saveDraft(key, message)
         val result =
-            app.withUploads(message.files) { files ->
-                val temporary = mutableListOf<File>()
-                try {
-                    var remaining = UPLOAD_LIMIT
-                    for (attachment in message.forwarded) {
-                        if (attachment.size > DOWNLOAD_LIMIT)
-                            throw MailFailure("Remove oversized attachments before forwarding.")
-                        val file = retrieve(requireNotNull(message.forwardSource), attachment)
-                        temporary.add(file)
-                        remaining -= file.length()
-                        if (remaining < 0) throw MailFailure("Attachments exceed 20 MiB.")
-                        files.put(
-                            JSONObject()
-                                .put("path", file.absolutePath)
-                                .put("name", attachment.name)
-                                .put("mime", attachment.mime)
-                        )
+            drafts.withPrepared(message.restoreCopies(drafts.saved[key]?.message)) { ready ->
+                // Once the server can accept the message, clearing the editor must
+                // not cancel the successful response on its way back from IO.
+                withContext(NonCancellable) {
+                    val sent = client.submit(ready)
+                    draft = null
+                    try {
+                        drafts.delete(key)
+                        showNotice(sent.optString("warning", "Sent"))
+                    } catch (_: Exception) {
+                        showNotice("Sent, but the draft could not be removed.")
                     }
-                    client.call(message.from, message.request(files))
-                } finally {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        temporary.forEach { it.parentFile?.deleteRecursively() }
-                    }
+                    sent
                 }
             }
-        draft = null
-        showNotice(result.optString("warning", "Sent"))
         val id = result.optString("messageId")
         if (threaded && id.isNotBlank()) refreshSent(message, id)
     }

@@ -41,11 +41,13 @@ data class Folder private constructor(val name: String) {
         val Sent = Folder("Sent")
         val Spam = Folder("Spam")
         val Trash = Folder("Trash")
-        val special = listOf(Archive, Sent, Spam, Trash)
-        val entries = listOf(Inbox) + special
+        val Drafts = Folder("Drafts")
+        val special = listOf(Archive, Sent, Drafts, Spam, Trash)
+        // Drafts have their own sync journal and editor, outside mail retention.
+        val entries = listOf(Inbox) + special - Drafts
 
         fun valueOf(name: String): Folder =
-            entries.firstOrNull { it.name == name }
+            (entries + Drafts).firstOrNull { it.name == name }
                 ?: Folder(name).also {
                     require(it.custom && name.length > 5 && name.none(Char::isISOControl))
                 }

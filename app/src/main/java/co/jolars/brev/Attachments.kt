@@ -56,6 +56,7 @@ data class Attachment(
     val mime: String,
     val size: Long,
     val cid: String,
+    val blob: String? = null,
 ) {
     val embedded
         get() =
@@ -81,7 +82,13 @@ data class Attachment(
     }
 }
 
-data class SelectedFile(val uri: Uri, val name: String, val mime: String, val size: Long?)
+data class SelectedFile(
+    val uri: Uri?,
+    val name: String,
+    val mime: String,
+    val size: Long?,
+    val blob: String? = null,
+)
 
 internal fun Intent.sharedFiles(): List<Uri> {
     val files =
@@ -136,6 +143,7 @@ internal fun copyLimited(input: InputStream, output: OutputStream, remaining: Lo
 }
 
 internal suspend fun <T> Context.withUploads(
+    store: AccountStore,
     files: List<SelectedFile>,
     send: suspend (JSONArray) -> T,
 ): T {
@@ -149,12 +157,16 @@ internal suspend fun <T> Context.withUploads(
                 val result = JSONArray()
                 files.forEachIndexed { index, file ->
                     val path = File(directory, index.toString())
-                    val input =
-                        contentResolver.openInputStream(file.uri)
-                            ?: throw MailFailure("Cannot open the selected file.")
-                    remaining -= input.use { source ->
-                        path.outputStream().use { copyLimited(source, it, remaining) }
-                    }
+                    remaining -=
+                        path.outputStream().use { output ->
+                            if (file.blob != null) store.restoreFile(file, output, remaining)
+                            else {
+                                val input =
+                                    contentResolver.openInputStream(requireNotNull(file.uri))
+                                        ?: throw MailFailure("Cannot open the selected file.")
+                                input.use { copyLimited(it, output, remaining) }
+                            }
+                        }
                     result.put(
                         JSONObject()
                             .put("path", path.absolutePath)
@@ -297,3 +309,74 @@ internal fun MessageFiles(model: MailModel, letter: Letter, message: MessageBody
         }
     }
 }
+
+internal suspend fun MailClient.retrieve(letter: Letter, attachment: Attachment): File {
+    val folder = File(app.cacheDir, "exports/${UUID.randomUUID()}")
+    val file = File(folder, safeName(attachment.name))
+    try {
+        withContext(Dispatchers.IO) { check(folder.mkdirs()) }
+        call(
+            letter.owner,
+            letter
+                .request("attachment")
+                .put("section", attachment.section)
+                .put("destination", file.absolutePath),
+        )
+        return file
+    } catch (e: Exception) {
+        folder.deleteRecursively()
+        throw e
+    }
+}
+
+// Keep one upload path for SMTP, EWS and IMAP. A saved forward can
+// outlive the original message, including the account it came from.
+internal suspend fun <T> MailClient.withMessageFiles(
+    message: Draft,
+    block: suspend (JSONArray) -> T,
+) =
+    app.withUploads(
+        store,
+        message.files +
+            message.forwarded.map { SelectedFile(null, it.name, it.mime, it.size, it.blob) },
+        block,
+    )
+
+internal suspend fun MailClient.submit(message: Draft) =
+    withMessageFiles(message) { files -> call(message.from, message.request(files)) }
+
+// Lettre supplies a fresh Date and multipart boundary. Stage the message once
+// so the journal's digest and IMAP APPEND refer to precisely the same bytes.
+internal suspend fun <T> MailClient.withDraftMime(
+    message: Draft,
+    revision: String,
+    block: suspend (DraftUpload, JSONObject) -> T,
+): T =
+    withMessageFiles(message) { files ->
+        val account = accounts.first { it.key == message.from }
+        val directory = File(app.cacheDir, "uploads/${UUID.randomUUID()}")
+        val path = File(directory, "draft.eml")
+        try {
+            val result =
+                withContext(Dispatchers.IO) {
+                    check(directory.mkdirs())
+                    val request =
+                        message
+                            .request(files)
+                            .put("op", "prepareDraft")
+                            .put("revision", revision)
+                            .put("destination", path.absolutePath)
+                    MailEngine.execute(account, "local", request)
+                }
+            val upload = DraftUpload(message.from, revision, result.getString("digest"))
+            val request =
+                JSONObject()
+                    .put("op", "saveDraft")
+                    .put("revision", revision)
+                    .put("path", path.absolutePath)
+                    .put("digest", upload.digest)
+            block(upload, request)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { directory.deleteRecursively() }
+        }
+    }

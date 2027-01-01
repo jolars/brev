@@ -52,7 +52,8 @@ internal fun MailboxDrawer(
                 if (drawer.isOpen || drawer.targetValue == DrawerValue.Open) {
                     MailboxList(model) { owner, folder ->
                         close()
-                        if (model.selected != owner || model.folder != folder)
+                        if (folder == Folder.Drafts) model.showDrafts(owner)
+                        else if (model.selected != owner || model.folder != folder)
                             model.refresh(owner, folder)
                     }
                 }
@@ -80,6 +81,12 @@ private fun MailboxList(model: MailModel, select: (String?, Folder) -> Unit) {
             selected = model.selected == null,
             onClick = { select(null, if (model.folder.custom) Folder.Inbox else model.folder) },
             icon = { Icon(Icons.Default.Email, null) },
+        )
+        NavigationDrawerItem(
+            label = { Text("Drafts") },
+            selected = false,
+            onClick = { select(null, Folder.Drafts) },
+            icon = { Icon(Icons.Default.Edit, null) },
         )
         model.accounts.forEach { account ->
             key(account.key) {
@@ -115,6 +122,12 @@ private fun MailboxList(model: MailModel, select: (String?, Folder) -> Unit) {
 
 @Composable
 private fun AccountFolders(model: MailModel, owner: String, select: (Folder) -> Unit) {
+    NavigationDrawerItem(
+        modifier = Modifier.padding(start = 12.dp),
+        label = { Text("Drafts") },
+        selected = false,
+        onClick = { select(Folder.Drafts) },
+    )
     FolderChoices(model, setOf(owner)) { folder ->
         NavigationDrawerItem(
             modifier = Modifier.padding(start = 12.dp).heightIn(min = 48.dp),

@@ -111,13 +111,22 @@ fn summary(header: &[u8], sent: bool) -> Value {
     })
 }
 
-const SPECIAL: [Folder; 4] = [Folder::Archive, Folder::Sent, Folder::Spam, Folder::Trash];
+mod drafts;
+
+const SPECIAL: [Folder; 5] = [
+    Folder::Archive,
+    Folder::Sent,
+    Folder::Drafts,
+    Folder::Spam,
+    Folder::Trash,
+];
 
 impl Folder {
     fn role(&self) -> Option<&'static str> {
         match self {
             Self::Archive => Some("Archive"),
             Self::Sent => Some("Sent"),
+            Self::Drafts => Some("Drafts"),
             Self::Spam => Some("Spam"),
             Self::Trash => Some("Trash"),
             Self::Inbox | Self::Custom(_) => None,
@@ -154,6 +163,7 @@ fn resolve_special<'a>(
         Folder::Archive if provider == Provider::Gmail => &[r"\Archive", r"\All"],
         Folder::Archive => &[r"\Archive"],
         Folder::Sent => &[r"\Sent"],
+        Folder::Drafts => &[r"\Drafts"],
         Folder::Spam => &[r"\Junk"],
         Folder::Trash => &[r"\Trash"],
         _ => return None,
@@ -173,6 +183,14 @@ fn resolve_special<'a>(
     let fallback = provider.folder(folder);
     let aliases: &[&str] = match folder {
         Folder::Spam => &["Spam", "Junk", "Junk Email", "Junk E-mail"],
+        Folder::Drafts => &[
+            "Drafts",
+            "Draft",
+            "Draft Messages",
+            "Entw&APw-rfe",
+            "Utkast",
+            "Kladder",
+        ],
         Folder::Sent => &["Sent", "Sent Items", "Sent Mail", "Sent Messages"],
         Folder::Archive => &["Archive", "Archives"],
         Folder::Trash => &["Trash", "Deleted Items", "Deleted Messages"],
@@ -408,6 +426,11 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
     let mut session = connect(account)?;
     let result = match action {
         Action::Folders => folders(&mut session, account),
+        Action::Drafts
+        | Action::SaveDraft { .. }
+        | Action::RemoveDraft { .. }
+        | Action::FindDraft { .. }
+        | Action::EditDraft { .. } => drafts::run(&mut session, account, action),
         Action::Inventory { folder } => inventory(&mut session, account, folder),
         Action::Headers {
             folder,
@@ -453,7 +476,7 @@ pub(super) fn run(account: &Account, action: Action) -> Result<Value> {
         }
         Action::Archive { id } => move_message(&mut session, account, &id, Folder::Archive),
         Action::Delete { id } => move_message(&mut session, account, &id, Folder::Trash),
-        Action::Send { .. } => unreachable!(),
+        Action::PrepareDraft { .. } | Action::Send { .. } => unreachable!(),
     };
     let _ = session.logout();
     result
@@ -493,6 +516,8 @@ mod tests {
             ("Skickat", vec![NameAttribute::from(r"\Sent")]),
             ("Alla", vec![NameAttribute::from(r"\All")]),
             ("Arkiv", vec![NameAttribute::from(r"\Archive")]),
+            ("Drafts", vec![]),
+            ("Kladder", vec![NameAttribute::from(r"\Drafts")]),
         ];
         let resolve = |folder: Folder, count: usize| {
             resolve_special(
@@ -503,6 +528,8 @@ mod tests {
                 &folder,
             )
         };
+        assert_eq!(resolve(Folder::Drafts, 8), Some("Drafts"));
+        assert_eq!(resolve(Folder::Drafts, 9), Some("Kladder"));
         assert_eq!(resolve(Folder::Sent, 7), Some("Skickat"));
         assert_eq!(resolve(Folder::Archive, 6), Some("Alla"));
         assert_eq!(resolve(Folder::Archive, 7), Some("Arkiv"));

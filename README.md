@@ -14,7 +14,7 @@ Open **Mailboxes** from the top left and expand an account to see its folders.
 Choose **All accounts** to return to the combined view. Brev loads additional
 IMAP folders when you open them and saves the pages you browse for offline use.
 
-To choose where an account keeps archived, sent, spam, or deleted mail, open
+To choose folders for drafts, archives, sent mail, spam, and trash, open
 **Settings → Accounts** and tap **Special folders** under the address. Choose a
 folder for each role or keep **Automatic** to use the folder Brev detects. Tap
 **Save** to apply your choices. Changing a mapping leaves existing messages on
@@ -97,6 +97,29 @@ editing, or tap **Send now** to skip the wait. Change the delay or turn it off
 in **Settings → Send delay**. This applies to email across all accounts.
 Calendar responses go out immediately.
 
+## Drafts
+
+Brev saves an encrypted copy on your phone about a second after you pause
+typing. It syncs the message to the sending account's Drafts folder after a
+10-second pause and at least once a minute while you keep typing. Press Back or
+tap **Close** to save and leave the composer. Leaving Brev also starts a sync.
+Opening a reply or forward and closing it without editing skips autosave.
+
+Open **Mailboxes → Drafts** to resume a message. Expand an account and choose
+**Drafts** to see just that account's drafts. Tap the refresh icon to check for
+changes from another mail app or retry a pending upload.
+
+Brev edits messages as plain text. If a draft includes Bcc recipients, use your
+other mail app to edit it.
+
+**Saved on this device** means you can keep writing offline. Brev retries when
+the network returns. Wait for **Saved to Drafts** before switching devices. If
+you edit the same message on two devices, check both copies before sending. Brev
+keeps both when it detects a conflict.
+
+Tap **Discard** and confirm to remove a draft. Brev also removes it after
+sending. If you cancel the send or delivery fails, you can keep editing.
+
 ## Reply and forward
 
 Use the floating buttons at the bottom of a message to reply, reply to all, or
@@ -105,7 +128,8 @@ forward. **Reply all** fills in the original reply address and the visible
 the lists before sending. Separate addresses with commas.
 
 Forwarding includes the original text and regular attachments. Remove any files
-you don't want to send. Brev fetches the remaining files when you tap **Send**.
+you don't want to send. Brev downloads the remaining files when it syncs the
+draft or sends the message.
 
 ## Choose a recipient
 
@@ -214,8 +238,7 @@ You can attach up to 32 files totaling 20 MiB. Your provider may set a lower
 limit. Incoming messages have no total size limit. Brev reads each text part up
 to 8 MiB and downloads individual attachments up to 32 MiB in their encoded
 form. Embedded images can total 8 MiB per message. Brev has no notifications.
-Unsent drafts live in memory and can be lost if Android stops the app. Archiving
-and deleting require IMAP MOVE and an existing destination folder.
+Archiving and deleting require IMAP MOVE and an existing destination folder.
 
 ## Install and update
 

@@ -13,8 +13,8 @@ import org.json.JSONObject
 
 // The job service and the UI share account updates, including rotated Outlook tokens.
 internal class MailClient(
-    private val app: Application,
-    private val store: AccountStore,
+    internal val app: Application,
+    internal val store: AccountStore,
     private val execute: (Account, String, JSONObject) -> JSONObject,
     private val background: Boolean = false,
     private val schedule: (Set<FetchInterval>) -> Unit = {},
@@ -29,6 +29,8 @@ internal class MailClient(
                     }
                     .also { instance = it }
     }
+
+    internal val drafts = DraftSync(this, store) { if (background) scheduleSync(app, DRAFTS) }
 
     private val storage = Mutex()
     private val requests = mutableMapOf<String, Mutex>()
@@ -105,6 +107,7 @@ internal class MailClient(
         val savedMoves = onDisk { accounts.flatMap { moves(it.key) } }
         queue.addAll(savedMoves)
         savedMoves.forEach { moving[it.key] = it }
+        drafts.load()
         loaded = true
         if (background && savedMoves.isNotEmpty()) runCatching { scheduleSync(app, MOVES) }
     }
@@ -131,6 +134,7 @@ internal class MailClient(
                 if (
                     account == null || accounts.find { it.key == key }?.provider != account.provider
                 ) {
+                    drafts.forget(key)
                     if (imageTrust.senders(key).isNotEmpty())
                         saveImageTrust(imageTrust.without(key))
                 }

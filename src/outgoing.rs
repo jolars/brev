@@ -74,6 +74,76 @@ fn message(
             }
         }
     }
+    finish(builder, body, thread, files, calendar)
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct Draft {
+    pub revision: String,
+    to: String,
+    #[serde(default)]
+    cc: String,
+    subject: String,
+    body: String,
+    #[serde(flatten)]
+    thread: Thread,
+    #[serde(default)]
+    files: Vec<Upload>,
+}
+
+// Keep the proof of the exact MIME bytes in the local journal. A Message-ID
+// alone can survive edits in another application, even on a different UID.
+pub(super) fn draft_digest(wire: &[u8]) -> String {
+    STANDARD.encode(ring::digest::digest(&ring::digest::SHA256, wire).as_ref())
+}
+
+impl Draft {
+    pub fn format(self, address: &str) -> Result<Vec<u8>> {
+        use lettre::message::{
+            Mailboxes,
+            header::{Cc, HeaderName, HeaderValue, To},
+        };
+        if [&self.to, &self.cc, &self.subject]
+            .iter()
+            .any(|field| field.contains(['\n', '\r', '\0']))
+        {
+            return Err("Check the draft headers.");
+        }
+        let from = address
+            .parse::<Mailbox>()
+            .map_err(|_| "Check your email address.")?;
+        // Drafts have no SMTP envelope and can have incomplete recipient fields.
+        let envelope = lettre::address::Envelope::new(None, vec![from.email.clone()])
+            .map_err(|_| "Check your email address.")?;
+        let mut builder = Message::builder()
+            .from(from)
+            .envelope(envelope)
+            .message_id(Some(format!("<{}@draft.brev>", self.revision)))
+            .subject(self.subject);
+        for (field, name) in [(self.to, "To"), (self.cc, "Cc")] {
+            if field.trim().is_empty() {
+                continue;
+            }
+            builder = match field.parse::<Mailboxes>() {
+                Ok(list) if name == "To" => builder.header(To::from(list)),
+                Ok(list) => builder.header(Cc::from(list)),
+                Err(_) => builder.raw_header(HeaderValue::new(
+                    HeaderName::new_from_ascii_str(name),
+                    field,
+                )),
+            };
+        }
+        Ok(finish(builder, self.body, self.thread, self.files, None)?.formatted())
+    }
+}
+
+fn finish(
+    mut builder: lettre::message::MessageBuilder,
+    body: String,
+    thread: Thread,
+    files: Vec<Upload>,
+    calendar: Option<String>,
+) -> Result<Message> {
     if let Some(id) = thread.parent.filter(|id| valid_id(id)) {
         let mut unique = std::collections::HashSet::new();
         let chain = thread

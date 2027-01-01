@@ -82,12 +82,14 @@ internal fun scheduleFetch(app: Application, intervals: Set<FetchInterval>) {
 private const val SYNC = 101
 
 internal const val MOVES = 102
+internal const val DRAFTS = 103
 
 internal fun scheduleSync(app: Application, id: Int = SYNC) {
     val scheduler = app.getSystemService(JobScheduler::class.java)
     if (scheduler.getPendingJob(id) == null) {
         val job =
             JobInfo.Builder(id, ComponentName(app, FetchService::class.java))
+                .apply { if (id == DRAFTS) setMinimumLatency(60000) }
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .build()
@@ -105,12 +107,15 @@ class FetchService : JobService() {
             FetchInterval.entries.firstOrNull {
                 it.minutes == params.jobId && it != FetchInterval.Manual
             }
-        if (interval == null && params.jobId != SYNC && params.jobId != MOVES) return false
+        if (interval == null && params.jobId !in setOf(SYNC, MOVES, DRAFTS)) return false
         jobs[params.jobId] = scope.launch {
-            var retry = params.jobId == MOVES
+            var retry = params.jobId == MOVES || params.jobId == DRAFTS
             try {
                 val client = MailClient.shared(application)
-                if (params.jobId == MOVES) retry = client.retryMoves()
+                if (params.jobId == DRAFTS) {
+                    client.load()
+                    retry = client.drafts.retry()
+                } else if (params.jobId == MOVES) retry = client.retryMoves()
                 else {
                     if (interval != null) client.fetch(interval)
                     client.sync(interval)
@@ -131,7 +136,7 @@ class FetchService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         jobs.remove(params.jobId)?.cancel()
-        return params.jobId == SYNC || params.jobId == MOVES
+        return params.jobId in setOf(SYNC, MOVES, DRAFTS)
     }
 
     override fun onDestroy() {

@@ -23,6 +23,15 @@ class AccountStore(context: Context, name: String = "accounts") {
     private val settings = AtomicFile(File(context.noBackupFilesDir, "$name.fetch"))
     private val trusted = AtomicFile(File(context.noBackupFilesDir, "$name.images"))
     private val inbox = AtomicFile(File(context.noBackupFilesDir, "$name.inbox"))
+    private val draftIndex = AtomicFile(File(context.noBackupFilesDir, "$name.drafts"))
+    internal val draftFiles = File(context.noBackupFilesDir, "$name.attachments")
+
+    internal fun loadDrafts() =
+        JSONArray(read(draftIndex) ?: "[]").objects().map { SavedDraft.parse(it) }
+
+    internal fun saveDrafts(rows: Collection<SavedDraft>) =
+        write(draftIndex, JSONArray(rows.map { it.json() }).toString())
+
     internal val cache =
         MailCache(
             File(context.noBackupFilesDir, "$name.mail"),
@@ -72,19 +81,22 @@ class AccountStore(context: Context, name: String = "accounts") {
         }
     }
 
-    private fun read(file: AtomicFile): String? {
+    private fun read(file: AtomicFile) = decrypt(file)?.decodeToString()
+
+    private fun decrypt(file: AtomicFile): ByteArray? {
         if (!file.baseFile.exists()) return null
         val data = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
         val bytes = cipher.doFinal(data, 12, data.size - 12)
-        return bytes.decodeToString()
+        return bytes
     }
 
-    private fun write(file: AtomicFile, value: String) {
+    private fun write(file: AtomicFile, value: String) = encrypt(file, value.encodeToByteArray())
+
+    private fun encrypt(file: AtomicFile, data: ByteArray) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        val data = value.encodeToByteArray()
         val encrypted = cipher.iv + cipher.doFinal(data)
         val stream = file.startWrite()
         try {
@@ -94,6 +106,49 @@ class AccountStore(context: Context, name: String = "accounts") {
             file.failWrite(stream)
             throw e
         }
+    }
+
+    // Authenticate each chunk independently to bound the Keystore's memory use.
+    internal fun keepFile(
+        file: SelectedFile,
+        input: java.io.InputStream,
+        limit: Long,
+    ): SelectedFile {
+        val id = java.util.UUID.randomUUID().toString()
+        val directory = File(draftFiles, id)
+        check(directory.mkdirs())
+        try {
+            var total = 0L
+            var index = 0
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                val chunk = if (count == buffer.size) buffer else buffer.copyOf(count)
+                total += count
+                if (total > limit) throw MailFailure("Attachments exceed 20 MiB.")
+                encrypt(AtomicFile(File(directory, index++.toString())), chunk)
+            }
+            return file.copy(blob = id, size = total)
+        } catch (e: Exception) {
+            directory.deleteRecursively()
+            throw e
+        }
+    }
+
+    internal fun restoreFile(file: SelectedFile, output: java.io.OutputStream, limit: Long): Long {
+        val directory = File(draftFiles, java.util.UUID.fromString(file.blob).toString())
+        val size = requireNotNull(file.size)
+        if (!directory.exists() || size > limit) throw MailFailure("Cannot restore the attachment.")
+        var total = 0L
+        var index = 0
+        while (total < size) {
+            val chunk = requireNotNull(decrypt(AtomicFile(File(directory, index++.toString()))))
+            check(chunk.isNotEmpty() && total + chunk.size <= size)
+            output.write(chunk)
+            total += chunk.size
+        }
+        return total
     }
 }
 

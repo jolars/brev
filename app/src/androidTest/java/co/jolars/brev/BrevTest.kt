@@ -31,11 +31,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -1366,6 +1369,420 @@ class BrevTest {
     }
 
     @Test
+    fun lostAppendIsHiddenAndUnavailableOldSenderDoesNotBlockReplacement() {
+        val store = AccountStore(app, "interrupted-append")
+        val first = Account(Provider.Fastmail, "first@example.org", "first", "fake")
+        val second = Account(Provider.Fastmail, "second@example.org", "second", "fake")
+        store.save(listOf(first, second))
+        store.saveDrafts(emptyList())
+        val uploaded = CopyOnWriteArrayList<String>()
+        val removed = CopyOnWriteArrayList<Long>()
+        var offline = true
+        val remote = JSONObject().put("mailbox", "Drafts").put("validity", 77)
+        fun client() =
+            MailClient(
+                app,
+                store,
+                { account, _, request ->
+                    when (request.getString("op")) {
+                        "saveDraft" -> {
+                            uploaded.add(account.key)
+                            if (account.key == first.key) throw MailFailure("Lost response", true)
+                            JSONObject(remote.toString()).put("uid", 9)
+                        }
+                        "drafts" -> {
+                            val id = store.loadDrafts().single().uploading!!.revision
+                            val rows =
+                                org.json
+                                    .JSONArray()
+                                    .put(
+                                        JSONObject().put("uid", 7).put("parent", id + "@draft.brev")
+                                    )
+                                    .put(
+                                        JSONObject()
+                                            .put("uid", 8)
+                                            .put("parent", "other@example.org")
+                                    )
+                            JSONObject(remote.toString()).put("messages", rows)
+                        }
+                        "findDraft" -> {
+                            assertEquals(first.key, account.key)
+                            if (offline) throw MailFailure("Expired credentials")
+                            JSONObject(remote.toString()).put("uid", 7)
+                        }
+                        "removeDraft" -> {
+                            assertEquals(first.key, account.key)
+                            removed.add(request.getLong("uid"))
+                            JSONObject()
+                        }
+                        else -> error("Unexpected draft request")
+                    }
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            val editor = client()
+            editor.load()
+            editor.drafts.save("one", Draft(first.key, body = "old"))
+            assertTrue(editor.drafts.retry())
+            val resumed = client()
+            resumed.load()
+            val sync = resumed.drafts
+            sync.refresh(first.key)
+            assertEquals(listOf(8L), sync.headers.map { it.remote.uid })
+            sync.save("one", Draft(second.key, body = "new"))
+            assertTrue(sync.retry())
+            val current = sync.saved.getValue("one")
+            assertEquals(second.key, current.remote?.owner)
+            assertFalse(current.dirty)
+            assertTrue(removed.isEmpty())
+            offline = false
+            assertFalse(sync.retry())
+            assertEquals(listOf(7L), removed.toList())
+            assertEquals(listOf(first.key, second.key), uploaded.toList())
+            assertEquals("new", sync.saved.getValue("one").message.body)
+        }
+    }
+
+    @Test
+    fun retryChecksTheJournalAfterConcurrentEdits() {
+        val store = AccountStore(app, "concurrent-drafts")
+        val key = "editor@example.org"
+        store.save(listOf(Account(Provider.Fastmail, key, key, "fake")))
+        store.saveDrafts(emptyList())
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val reply = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val client =
+            MailClient(
+                app,
+                store,
+                { _, _, request ->
+                    assertEquals("saveDraft", request.getString("op"))
+                    started.complete(Unit)
+                    runBlocking { kotlinx.coroutines.withTimeout(5000) { reply.await() } }
+                    JSONObject().put("mailbox", "Drafts").put("validity", 7).put("uid", 1)
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            client.load()
+            val sync = client.drafts
+            sync.save("one", Draft(key, body = "old"))
+            val job = async { sync.retry() }
+            kotlinx.coroutines.withTimeout(5000) { started.await() }
+            sync.save("one", Draft(key, body = "new"))
+            reply.complete(Unit)
+            assertTrue(job.await())
+            assertTrue(sync.saved.getValue("one").dirty)
+            assertEquals("new", store.loadDrafts().single().message.body)
+        }
+    }
+
+    @Test
+    fun discardWorksWithAnUnreadableDraftIndex() {
+        val name = "damaged-drafts"
+        val store = AccountStore(app, name)
+        val account = Account(Provider.Fastmail, "writer@example.org", "writer", "fake")
+        store.save(listOf(account))
+        val index = File(app.noBackupFilesDir, "$name.drafts")
+        val broken = byteArrayOf(1, 2, 3)
+        index.writeBytes(broken)
+        try {
+            val model = ui.runOnUiThread {
+                MailModel(app, store) { _, _, request ->
+                    check(request.getString("op") == "list")
+                    JSONObject("""{"before":0,"messages":[]}""")
+                }
+            }
+            ui.setContent { BrevTheme { Brev(model) } }
+            ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+            ui.runOnIdle {
+                model.draft = Draft(account.key)
+                model.draft = model.draft!!.copy(body = "unsaved")
+                model.discardDraft()
+            }
+            ui.waitUntil(5000) { !model.busy }
+            ui.runOnIdle { assertNull(model.draft) }
+            assertArrayEquals(broken, index.readBytes())
+        } finally {
+            index.delete()
+        }
+    }
+
+    @Test
+    fun failedRemoteImportReleasesCompletedPartsInTheSameSession() {
+        val store = AccountStore(app, "draft-import-failure")
+        val key = "editor@example.org"
+        store.save(listOf(Account(Provider.Fastmail, key, key, "fake")))
+        store.saveDrafts(emptyList())
+        val client =
+            MailClient(
+                app,
+                store,
+                { _, _, request ->
+                    when (request.getString("op")) {
+                        "editDraft" ->
+                            JSONObject()
+                                .put(
+                                    "files",
+                                    org.json.JSONArray(
+                                        listOf(
+                                            Attachment("1", "first.txt", "text/plain", 10, "")
+                                                .json(),
+                                            Attachment("2", "second.txt", "text/plain", 8, "")
+                                                .json(),
+                                        )
+                                    ),
+                                )
+                        "attachment" -> {
+                            if (request.getString("section") == "2") {
+                                assertTrue(!store.draftFiles.listFiles().isNullOrEmpty())
+                                throw MailFailure("Offline", true)
+                            }
+                            File(request.getString("destination")).writeText("first")
+                            JSONObject()
+                        }
+                        else -> error("Unexpected request")
+                    }
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            client.load()
+            val failure =
+                runCatching { client.drafts.open(RemoteDraft(key, "Drafts", 10, 8)) }
+                    .exceptionOrNull()
+            assertTrue(failure is MailFailure)
+            assertTrue(client.drafts.saved.isEmpty())
+            kotlinx.coroutines.withTimeout(5000) {
+                while (!store.draftFiles.listFiles().isNullOrEmpty()) kotlinx.coroutines.delay(10)
+            }
+        }
+    }
+
+    @Test
+    fun successfulDeliveryRetiresTheDraftEvenWhenTheViewModelIsCleared() {
+        val store = AccountStore(app, "draft-sent-cancellation")
+        val account = Account(Provider.Fastmail, "send@example.org", "sender", "fake")
+        store.save(listOf(account))
+        store.saveDrafts(emptyList())
+        val began = java.util.concurrent.CountDownLatch(1)
+        val accepted = java.util.concurrent.CountDownLatch(1)
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                when (request.getString("op")) {
+                    "list" -> JSONObject("""{"before":0,"messages":[]}""")
+                    "send" -> {
+                        began.countDown()
+                        check(accepted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                        JSONObject()
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+        }
+        ui.setContent { BrevTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        ui.runOnIdle {
+            model.chooseSendDelay(SendDelay.Off)
+            model.draft = Draft(account.key)
+            model.draft = model.draft!!.copy(to = "reader@example.org", body = "Unsent")
+            model.send(requireNotNull(model.draft))
+        }
+        try {
+            assertTrue(began.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1, store.loadDrafts().size)
+            ui.runOnUiThread { model.viewModelScope.cancel() }
+        } finally {
+            accepted.countDown()
+        }
+        ui.waitUntil(5000) { model.drafts.saved.isEmpty() }
+        assertTrue(store.loadDrafts().isEmpty())
+    }
+
+    @Test
+    fun failedSharedAttachmentPreservesTheIncomingText() {
+        val store = AccountStore(app, "draft-shared-text")
+        val account = Account(Provider.Fastmail, "share@example.org", "sender", "fake")
+        store.save(listOf(account))
+        store.saveDrafts(emptyList())
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                when (request.getString("op")) {
+                    "list" -> JSONObject("""{"before":0,"messages":[]}""")
+                    "saveDraft" -> throw MailFailure("Offline", true)
+                    else -> error("Unexpected request")
+                }
+            }
+        }
+        ui.setContent { BrevTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        ui.runOnIdle {
+            val shared =
+                Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "shared text")
+            model.startSharedDraft(shared.mailDraft(account.key))
+            model.attach(listOf(Uri.parse("content://invalid.example.org/part")))
+        }
+        ui.waitUntil(5000) { !model.busy }
+        ui.runOnIdle { model.closeDraft() }
+        ui.waitUntil(5000) { model.draft == null }
+        assertEquals("shared text", store.loadDrafts().single().message.body)
+    }
+
+    @Test
+    fun stoppingWhileDiscardWritesTheIndexDoesNotRecreateTheMessage() {
+        val store = AccountStore(app, "discard-checkpoint")
+        val key = "cancel@example.org"
+        val account = Account(Provider.Fastmail, key, key, "fake")
+        store.save(listOf(account))
+        val row = SavedDraft("local", Draft(key, body = "old text"), dirty = false)
+        store.saveDrafts(listOf(row))
+        val requests = CopyOnWriteArrayList<String>()
+        val model = ui.runOnUiThread {
+            MailModel(app, store) { _, _, request ->
+                val op = request.getString("op")
+                requests.add(op)
+                check(op == "list")
+                JSONObject("""{"before":0,"messages":[]}""")
+            }
+        }
+        ui.setContent { BrevTheme { Brev(model) } }
+        ui.waitUntil(5000) { model.accountsLoaded && !model.busy }
+        ui.runOnIdle { model.openDraft(row, null) }
+        ui.waitUntil(5000) { model.draft != null && !model.busy }
+        ui.runOnIdle {
+            model.draft = model.draft!!.copy(body = "new edit")
+            model.discardDraft()
+            // onStop can run while the non-cancellable disk write is suspended.
+            model.flushDraft()
+        }
+        ui.waitUntil(5000) { !model.busy }
+        ui.runOnIdle { assertNull(model.draft) }
+        // The same writer serializes this new save after any final checkpoint.
+        runBlocking(Dispatchers.Main) {
+            model.drafts.save("barrier", Draft(key, body = "barrier"))
+        }
+        assertEquals(listOf("barrier"), store.loadDrafts().map { it.id })
+        assertFalse("saveDraft" in requests)
+        store.saveDrafts(emptyList())
+    }
+
+    @Test
+    fun discardCleansUpReachableSenderBeforeUnavailableRecovery() {
+        val store = AccountStore(app, "discard-reconcile")
+        val first = Account(Provider.Fastmail, "old@example.org", "old", "fake")
+        val second = Account(Provider.Fastmail, "new@example.org", "new", "fake")
+        store.save(listOf(first, second))
+        val attempt = DraftUpload(first.key, draftId(), "digest")
+        val known = RemoteDraft(second.key, "Drafts", 1, 7)
+        val row =
+            SavedDraft("one", Draft(second.key, body = "note"), remote = known, uploading = attempt)
+        store.saveDrafts(listOf(row))
+        val commands = CopyOnWriteArrayList<String>()
+        val client =
+            MailClient(
+                app,
+                store,
+                { account, _, request ->
+                    val op = request.getString("op")
+                    commands.add(op)
+                    when (op) {
+                        "removeDraft" -> {
+                            assertEquals(second.key, account.key)
+                            assertEquals(7, request.getInt("uid"))
+                            JSONObject()
+                        }
+                        "findDraft" -> {
+                            assertEquals(first.key, account.key)
+                            throw MailFailure("Offline", true)
+                        }
+                        else -> error(op)
+                    }
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            client.load()
+            client.drafts.delete("one")
+            assertTrue(client.drafts.retry())
+            assertEquals("removeDraft", commands.first())
+            assertEquals(1, commands.count { it == "removeDraft" })
+            assertEquals(listOf(attempt), store.loadDrafts().single().unresolved)
+        }
+    }
+
+    @Test
+    fun offlineDraftSurvivesRestartAndRetriesWithoutSending() {
+        val store = AccountStore(app, "draft-recovery")
+        val key = "draft@example.org"
+        val account = Account(Provider.Fastmail, key, key, "fake")
+        store.save(listOf(account))
+        store.saveDrafts(emptyList())
+        val ops = CopyOnWriteArrayList<String>()
+        val remote = JSONObject().put("mailbox", "Kladder").put("validity", 19).put("uid", 7)
+        fun client(offline: Boolean) =
+            MailClient(
+                app,
+                store,
+                { _, _, request ->
+                    val op = request.getString("op")
+                    ops.add(op)
+                    if (offline) throw MailFailure("Offline", true)
+                    when (op) {
+                        "findDraft" -> JSONObject().put("uid", JSONObject.NULL)
+                        "saveDraft" -> {
+                            val mime = File(request.getString("path")).readText()
+                            assertTrue(mime.contains("notes.txt"))
+                            assertTrue(mime.contains("ZmlsZSBjb250ZW50cw=="))
+                            assertTrue(request.getString("digest").isNotBlank())
+                            remote
+                        }
+                        "removeDraft" -> {
+                            assertEquals(7, request.getInt("uid"))
+                            assertEquals(19, request.getInt("validity"))
+                            assertEquals("Kladder", request.getString("mailbox"))
+                            JSONObject()
+                        }
+                        else -> error(op)
+                    }
+                },
+            )
+        runBlocking(Dispatchers.Main) {
+            val offline = client(true)
+            offline.load()
+            val file =
+                store.keepFile(
+                    SelectedFile(null, "notes.txt", "text/plain", null),
+                    "file contents".byteInputStream(),
+                    UPLOAD_LIMIT,
+                )
+            val draft =
+                Draft(key, subject = "Private subject", body = "Unsent", files = listOf(file))
+            offline.drafts.save("local", draft)
+            assertTrue(offline.drafts.retry())
+            val restarted = client(false)
+            restarted.load()
+            assertEquals(draft, restarted.drafts.saved.getValue("local").message)
+            assertFalse(restarted.drafts.retry())
+            assertFalse(restarted.drafts.saved.getValue("local").pending)
+            val undo = Any()
+            val active = Any()
+            val directory = File(store.draftFiles, requireNotNull(file.blob))
+            restarted.drafts.retain(undo, draft)
+            restarted.drafts.retain(active, draft)
+            restarted.drafts.delete("local")
+            restarted.drafts.retry()
+            assertTrue(restarted.drafts.saved.isEmpty())
+            assertEquals(listOf("saveDraft", "findDraft", "saveDraft", "removeDraft"), ops.toList())
+            restarted.drafts.retain(undo, null)
+            assertTrue(directory.exists())
+            restarted.drafts.retain(active, null)
+            kotlinx.coroutines.withTimeout(5000) {
+                while (directory.exists()) kotlinx.coroutines.delay(10)
+            }
+            restarted.replace(key, null)
+        }
+    }
+
+    @Test
     fun draftUndoPreservesEditsAndPopupsSitBelowActions() {
         val store = AccountStore(app, "draft-undo")
         val account = Account(Provider.Fastmail, "writer@example.org", "writer", "fake")
@@ -1408,7 +1825,11 @@ class BrevTest {
         val send = ui.onNodeWithText("Send")
         assertEquals(edge, send.fetchSemanticsNode().boundsInRoot.right, 1f)
         val file =
-            SelectedFile(Uri.parse("content://example.org/doc"), "notes.txt", "text/plain", 5L)
+            store.keepFile(
+                SelectedFile(Uri.parse("content://example.org/doc"), "notes.txt", "text/plain", 5L),
+                "notes".byteInputStream(),
+                UPLOAD_LIMIT,
+            )
         ui.runOnIdle { model.draft = model.draft!!.copy(files = listOf(file)) }
         ui.onNodeWithContentDescription("Remove notes.txt").performScrollTo().performClick()
         ui.onNodeWithText("Write a message").performTextInput("Keep this edit")
@@ -1420,7 +1841,7 @@ class BrevTest {
         undo.performClick()
         val edited = Draft(account.key, body = "Keep this edit", files = listOf(file))
         ui.runOnIdle { assertEquals(edited, model.draft) }
-        ui.onNodeWithContentDescription("Close").performClick()
+        ui.onNodeWithText("Discard").performClick()
         ui.onNodeWithText("Discard").performClick()
         ui.onNodeWithText("Draft discarded").assertIsDisplayed()
         undo.performClick()
@@ -1527,7 +1948,7 @@ class BrevTest {
             assertNull(model.draft?.quote)
             assertEquals("Keep my reply", model.draft?.body)
         }
-        ui.onNodeWithContentDescription("Close").performClick()
+        ui.onNodeWithText("Discard").performClick()
         ui.onNodeWithText("Discard").performClick()
         ui.onNodeWithContentDescription("Reply").performClick()
         ui.onNodeWithText("team@example.org").assertExists()

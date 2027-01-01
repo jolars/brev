@@ -2,6 +2,8 @@
 mod incoming;
 mod outgoing;
 mod parts;
+#[cfg(test)]
+mod transcript;
 
 use jni::{
     JNIEnv,
@@ -39,6 +41,7 @@ enum Folder {
     Inbox,
     Archive,
     Sent,
+    Drafts,
     Spam,
     Trash,
     Custom(String),
@@ -51,6 +54,7 @@ impl TryFrom<String> for Folder {
             "Inbox" => Ok(Self::Inbox),
             "Archive" => Ok(Self::Archive),
             "Sent" => Ok(Self::Sent),
+            "Drafts" => Ok(Self::Drafts),
             "Spam" => Ok(Self::Spam),
             "Trash" => Ok(Self::Trash),
             _ => value
@@ -71,6 +75,8 @@ impl Provider {
             (Self::Gmail, Folder::Sent) => "[Gmail]/Sent Mail",
             (Self::Ku, Folder::Sent) => "Sent Items",
             (_, Folder::Sent) => "Sent",
+            (Self::Gmail, Folder::Drafts) => "[Gmail]/Drafts",
+            (_, Folder::Drafts) => "Drafts",
             (_, Folder::Archive) => "Archive",
             (Self::Gmail, Folder::Spam) => "[Gmail]/Spam",
             (Self::Ku | Self::Outlook, Folder::Spam) => "Junk Email",
@@ -93,6 +99,31 @@ struct MessageId {
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Action {
     Folders,
+    Drafts,
+    PrepareDraft {
+        #[serde(flatten)]
+        draft: outgoing::Draft,
+        destination: String,
+    },
+    SaveDraft {
+        revision: String,
+        path: String,
+        digest: String,
+    },
+    RemoveDraft {
+        mailbox: String,
+        validity: u32,
+        uid: u32,
+    },
+    FindDraft {
+        revision: String,
+        digest: Option<String>,
+    },
+    EditDraft {
+        mailbox: String,
+        validity: u32,
+        uid: u32,
+    },
     Inventory {
         folder: Folder,
     },
@@ -166,6 +197,12 @@ fn handle(input: &str) -> Result<Value> {
         return Err("Check your account details.");
     }
     match action {
+        Action::PrepareDraft { draft, destination } => {
+            let wire = draft.format(&account.address)?;
+            let digest = outgoing::draft_digest(&wire);
+            std::fs::write(destination, wire).map_err(|_| "Could not stage this draft.")?;
+            Ok(json!({"digest":digest}))
+        }
         Action::Send {
             to,
             cc,

@@ -209,6 +209,30 @@ pub(super) fn files(row: &imap::types::Fetch) -> Value {
     json!(parts.files.iter().map(Part::metadata).collect::<Vec<_>>())
 }
 
+// A display placeholder must never become the editable body of a server draft.
+pub(super) fn edit(session: &mut imap::Session<impl Read + Write>, uid: u32) -> Result<Value> {
+    let batch = session
+        .uid_fetch(uid.to_string(), "(UID BODYSTRUCTURE)")
+        .map_err(|_| UNAVAILABLE)?;
+    let structure = batch
+        .iter()
+        .find(|f| f.uid == Some(uid))
+        .and_then(|f| f.bodystructure())
+        .ok_or(UNAVAILABLE)?;
+    let parts = Parts::parse(structure);
+    if parts.plain.is_none() && parts.html.is_none() {
+        return Err("Cannot edit this draft's message format.");
+    }
+    if [&parts.plain, &parts.html]
+        .into_iter()
+        .flatten()
+        .any(|part| part.size > TEXT_LIMIT)
+    {
+        return Err("This draft exceeds the text limit.");
+    }
+    parts.read(session, uid)
+}
+
 pub(super) fn read(
     session: &mut imap::Session<impl Read + Write>,
     set: &str,
@@ -273,43 +297,8 @@ pub(super) fn download(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        cell::RefCell,
-        io::{self, Cursor},
-        rc::Rc,
-    };
-
-    struct Transcript {
-        replies: Cursor<Vec<u8>>,
-        sent: Rc<RefCell<Vec<u8>>>,
-    }
-    impl Read for Transcript {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.replies.read(buf)
-        }
-    }
-    impl Write for Transcript {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.sent.borrow_mut().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn session(replies: &str, sent: Rc<RefCell<Vec<u8>>>) -> imap::Session<Transcript> {
-        let stream = Transcript {
-            replies: Cursor::new(
-                format!("* OK Ready\r\na1 OK logged in\r\n{replies}").into_bytes(),
-            ),
-            sent,
-        };
-        let mut client = imap::Client::new(stream);
-        client.read_greeting().unwrap();
-        client.login("fake", "fake").ok().unwrap()
-    }
-
+    use crate::transcript::session;
+    use std::{cell::RefCell, rc::Rc};
     const MIXED: &str = r#"(("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" 5 1)(("TEXT" "HTML" NIL NIL NIL "7BIT" 9 1)("IMAGE" "PNG" NIL "<logo>" NIL "BASE64" 4 NIL ("INLINE" NIL)) "RELATED")("APPLICATION" "PDF" ("NAME" "notes.pdf") NIL NIL "BASE64" 20000000 NIL ("ATTACHMENT" ("FILENAME" "notes.pdf"))) "MIXED")"#;
 
     #[test]

@@ -789,7 +789,12 @@ internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
                 letter == null -> {
                     IconButton(
                         onClick = {
-                            model.draft = Draft(model.selected ?: model.accounts.first().key)
+                            model.draft =
+                                Draft(
+                                    model.draftOwner?.takeIf { model.draftList }
+                                        ?: model.selected
+                                        ?: model.accounts.first().key
+                                )
                         },
                         enabled = enabled,
                     ) {
@@ -852,16 +857,7 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
             return
         }
         if (model.busy) return
-        if (
-            body.isBlank() &&
-                recipient.isBlank() &&
-                cc.isNullOrBlank() &&
-                subject.isBlank() &&
-                draft.files.isEmpty() &&
-                draft.forwarded.isEmpty()
-        )
-            model.draft = null
-        else discard = true
+        model.closeDraft()
     }
     BackHandler { close() }
     if (discard)
@@ -877,7 +873,11 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Tool(Icons.Default.Close, "Close", !model.busy, ::close)
-            Text("New message", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f)) {
+                Text("New message", fontWeight = FontWeight.SemiBold)
+                model.draftStatus?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+            }
+            TextButton({ discard = true }, enabled = !model.busy) { Text("Discard") }
         }
         Column(
             Modifier.padding(bottom = inset)
