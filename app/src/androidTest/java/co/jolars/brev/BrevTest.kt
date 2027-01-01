@@ -3,6 +3,9 @@ package co.jolars.brev
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -349,7 +353,9 @@ class BrevTest {
         val show = mutableStateOf(false)
         val state = MessageDisplay().apply { originalColors = true }
         val readerScroll = LazyListState()
+        lateinit var root: View
         ui.setContent {
+            root = LocalView.current.rootView
             ZoomableReaderPage(state) {
                 LazyColumn(state = readerScroll) {
                     item {
@@ -375,6 +381,17 @@ class BrevTest {
         }
         val header = ui.onNodeWithTag("reader-header")
         val originalHeight = header.fetchSemanticsNode().boundsInRoot.height
+        fun htmlView(view: View): WebView? {
+            if (view is WebView) return view
+            if (view !is ViewGroup) return null
+            return (0 until view.childCount).firstNotNullOfOrNull { htmlView(view.getChildAt(it)) }
+        }
+        ui.runOnIdle {
+            val web = requireNotNull(htmlView(root))
+            web.scrollTo(25, 50)
+            assertEquals(0, web.scrollX)
+            assertEquals(0, web.scrollY)
+        }
         ui.onRoot().performTouchInput {
             val y = height * 0.45f
             down(0, Offset(width * 0.4f, y))

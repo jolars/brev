@@ -2,6 +2,8 @@ package co.jolars.brev
 
 import android.content.Context
 import android.content.Intent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -308,8 +310,6 @@ private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: ()
                     loadWithOverviewMode = true
                     setSupportZoom(false)
                 }
-                web.isVerticalScrollBarEnabled = false
-                web.isHorizontalScrollBarEnabled = false
                 CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
                 web.setDownloadListener { _, _, _, _, _ -> }
                 web.webViewClient =
@@ -385,8 +385,57 @@ private fun HtmlView(display: MailHtml, images: Boolean, dark: Boolean, fail: ()
 }
 
 private class ReaderWebView(context: Context) : WebView(context) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var downX = 0f
+    private var downY = 0f
+    private var tapCancelled = false
+
+    init {
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+    }
+
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         // The surrounding reader handles scrolling and zooming.
         super.requestDisallowInterceptTouchEvent(false)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                tapCancelled = false
+            }
+            MotionEvent.ACTION_MOVE,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (
+                    !tapCancelled &&
+                        (event.pointerCount > 1 || dx * dx + dy * dy > touchSlop * touchSlop)
+                ) {
+                    tapCancelled = true
+                    val cancel = MotionEvent.obtain(event)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                // Chromium gets taps, but never a drag it could scroll or fling.
+                return true
+            }
+        }
+        return tapCancelled || super.onTouchEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean =
+        event.actionMasked != MotionEvent.ACTION_SCROLL && super.onGenericMotionEvent(event)
+
+    override fun scrollTo(x: Int, y: Int) = super.scrollTo(0, 0)
+
+    override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
+        // Chromium can update the native view offset without calling scrollTo.
+        if (x != 0 || y != 0) super.scrollTo(0, 0) else super.onScrollChanged(x, y, oldX, oldY)
     }
 }
