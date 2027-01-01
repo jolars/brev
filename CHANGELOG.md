@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.5](https://github.com/jolars/brev/compare/v0.15.4...v0.15.5) (2027-01-01)
+
+### Bug Fixes
+
+- prevent independent scrolling inside HTML message cards ([`711a823`](https://github.com/jolars/brev/commit/711a8233da6ce08fdd4e82e4fec9abc6cca6ed67))
+
 ## [0.15.4](https://github.com/jolars/brev/compare/v0.15.3...v0.15.4) (2026-12-31)
 
 ### Performance Improvements
