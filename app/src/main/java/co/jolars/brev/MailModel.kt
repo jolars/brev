@@ -915,15 +915,25 @@ internal constructor(
         reader?.bodies?.set(letter.key, prepared)
     }
 
-    fun replyAll(letter: Letter) = work {
-        val fresh = client.withRecipients(letter)
-        if (reader?.contains(letter) != true) return@work
-        val reply = Draft.replyAll(fresh, accounts.map { it.key })
+    fun reply(letter: Letter, all: Boolean = false) = work {
+        val session = reader?.takeIf { it.contains(letter) } ?: return@work
+        val fresh = if (all) client.withRecipients(letter) else letter
+        if (reader !== session) return@work
+        val reply =
+            if (all) Draft.replyAll(fresh, accounts.map { it.key }) else Draft.replyTo(fresh)
         if (reply.to.isBlank()) throw MailFailure("No other recipients to reply to.")
-        reader?.let { session ->
-            session.messages = session.messages.map { if (it.key == fresh.key) fresh else it }
-        }
-        draft = reply
+        if (all) session.messages = session.messages.map { if (it.key == fresh.key) fresh else it }
+        val message =
+            try {
+                session.bodies[letter.key]?.message ?: client.read(letter)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        if (reader !== session) return@work
+        draft = message?.let { reply.withReplyQuote(fresh, it, date(fresh.time, true)) } ?: reply
+        if (message == null) showNotice("Could not load the original message to quote.")
     }
 
     fun send(message: Draft) = work {

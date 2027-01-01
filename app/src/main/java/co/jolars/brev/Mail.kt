@@ -320,6 +320,7 @@ data class Draft(
     val forwardSource: Letter? = null,
     val forwarded: List<Attachment> = emptyList(),
     val references: List<String> = emptyList(),
+    val quote: String? = null,
 ) {
     fun request(uploads: JSONArray = JSONArray()) =
         JSONObject()
@@ -328,9 +329,30 @@ data class Draft(
             .put("to", to.trim())
             .put("cc", cc?.trim().orEmpty())
             .put("subject", subject)
-            .put("body", body)
+            .put("body", quote?.let { body.trimEnd() + "\n\n" + it } ?: body)
             .put("parent", parent)
             .put("references", JSONArray(references))
+
+    internal fun withReplyQuote(letter: Letter, message: MessageBody, date: String): Draft {
+        if (message.text.isBlank()) return this
+        val sender =
+            when {
+                letter.folder == Folder.Sent -> letter.owner
+                letter.name.isBlank() -> letter.address.ifBlank { letter.sender }
+                letter.address.isBlank() -> letter.name
+                else -> "${letter.name} <${letter.address}>"
+            }
+        val attribution = if (date.isBlank()) "$sender wrote:" else "On $date, $sender wrote:"
+        val quoted =
+            message.text.trimEnd().lineSequence().joinToString("\n") { line ->
+                when {
+                    line.isBlank() -> ">"
+                    line.startsWith(">") -> ">$line"
+                    else -> "> $line"
+                }
+            }
+        return copy(quote = "$attribution\n$quoted")
+    }
 
     companion object {
         fun replyTo(letter: Letter): Draft {

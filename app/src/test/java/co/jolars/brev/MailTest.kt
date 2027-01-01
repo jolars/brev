@@ -313,6 +313,23 @@ class MailTest {
     }
 
     @Test
+    fun replyQuoteFollowsTheNewTextAndCanBeRemovedBeforeSending() {
+        val attachment = Attachment("2", "report.pdf", "application/pdf", 321, "")
+        val message = MessageBody("Minutes\r\n\r\n> Earlier text\r\n", files = listOf(attachment))
+        val draft = Draft.replyTo(letter).withReplyQuote(letter, message, "Monday")
+        val quote = requireNotNull(draft.quote)
+        assertTrue(quote.startsWith("On Monday, "))
+        assertTrue(quote.endsWith(" wrote:\n> Minutes\n>\n>> Earlier text"))
+        assertTrue(draft.body.isEmpty())
+        assertTrue(draft.files.isEmpty() && draft.forwarded.isEmpty())
+        val edited = draft.copy(body = "Thanks!")
+        assertEquals("Thanks!\n\n$quote", edited.request().getString("body"))
+        assertEquals("Thanks!", edited.copy(quote = null).request().getString("body"))
+        val sent = draft.withReplyQuote(letter.copy(folder = Folder.Sent), message, "")
+        assertTrue(requireNotNull(sent.quote).startsWith("${letter.owner} wrote:"))
+    }
+
+    @Test
     fun replyPreservesAccountThreadAndRecipient() {
         val reply = Draft.replyTo(letter)
         assertEquals("team@example.org", reply.to)

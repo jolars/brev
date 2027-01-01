@@ -1467,7 +1467,9 @@ class BrevTest {
                         JSONObject(
                             """{"before":0,"messages":[{"uid":34,"validity":2,"name":"Rita",
                         "address":"rita@example.org","subject":"Conference notes","seen":false,
-                        "reply":"team@example.org","parent":"mail-id@example.org"}]}"""
+                        "reply":"team@example.org","replyTo":["team@example.org"],
+                        "to":["ada@example.org","other@example.org"],"cc":[],
+                        "parent":"mail-id@example.org"}]}"""
                         )
                     "open" -> JSONObject().put("body", "Here are the minutes.")
                     else -> JSONObject()
@@ -1517,9 +1519,19 @@ class BrevTest {
         waitFor("Marked unread")
         ui.onNodeWithText("Undo").performClick()
         ui.waitUntil(5000) { !model.busy && model.opened?.seen == true }
+        replyAll.performClick()
+        val editor = ui.onNodeWithContentDescription("Message body")
+        editor.assertIsFocused().performTextInput("Keep my reply")
+        ui.onNodeWithText("Remove quote").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertNull(model.draft?.quote)
+            assertEquals("Keep my reply", model.draft?.body)
+        }
+        ui.onNodeWithContentDescription("Close").performClick()
+        ui.onNodeWithText("Discard").performClick()
         ui.onNodeWithContentDescription("Reply").performClick()
         ui.onNodeWithText("team@example.org").assertExists()
-        ui.onNodeWithText("Write a message").performTextInput("Thanks!")
+        editor.assertIsFocused().performTextInput("Thanks!")
         ui.onNodeWithText("Send").performClick()
         ui.onNodeWithText("Send now").assertIsDisplayed()
         ui.onNodeWithText("Undo").performClick()
@@ -1539,7 +1551,10 @@ class BrevTest {
         )
         assertFalse(requests[3].getBoolean("seen"))
         assertTrue(requests[4].getBoolean("seen"))
-        assertEquals("Thanks!", requests[5].getString("body"))
+        assertEquals(
+            "Thanks!\n\nRita <rita@example.org> wrote:\n> Here are the minutes.",
+            requests[5].getString("body"),
+        )
         assertEquals("mail-id@example.org", requests[5].getString("parent"))
         store.save(emptyList())
     }

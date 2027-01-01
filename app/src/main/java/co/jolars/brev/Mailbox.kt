@@ -18,6 +18,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -40,7 +42,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private fun date(time: Long, full: Boolean = false): String {
+internal fun date(time: Long, full: Boolean = false): String {
     if (time == 0L) return ""
     val stamp = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
     val today = LocalDate.now()
@@ -658,9 +660,9 @@ private fun ReaderMessage(
                             )
                         }
                         Option("Reply", Draft.replyTo(letter).to.isNotBlank()) {
-                            model.draft = Draft.replyTo(letter)
+                            model.reply(letter)
                         }
-                        Option("Reply all") { model.replyAll(letter) }
+                        Option("Reply all") { model.reply(letter, all = true) }
                         Option("Forward", message != null) {
                             model.draft =
                                 Draft.forward(
@@ -796,16 +798,13 @@ internal fun MailActions(model: MailModel, draft: Draft?, letter: Letter?) {
                 }
                 else -> {
                     IconButton(
-                        onClick = { model.draft = Draft.replyTo(letter) },
-                        enabled =
-                            enabled &&
-                                (if (letter.folder == Folder.Sent) letter.address else letter.reply)
-                                    .isNotBlank(),
+                        onClick = { model.reply(letter) },
+                        enabled = enabled && Draft.replyTo(letter).to.isNotBlank(),
                     ) {
                         Icon(painterResource(R.drawable.reply), "Reply")
                     }
                     TextButton(
-                        onClick = { model.replyAll(letter) },
+                        onClick = { model.reply(letter, all = true) },
                         enabled = enabled,
                         colors = buttonColors,
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -839,6 +838,10 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
     var body by remember { mutableStateOf(draft.body) }
     var switcher by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
+    val bodyFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (draft.quote != null) bodyFocus.requestFocus()
+    }
     fun update() {
         model.draft =
             draft.copy(from = owner, to = recipient, cc = cc, subject = subject, body = body)
@@ -922,7 +925,15 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
                         change(it)
                         update()
                     },
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(vertical = 16.dp)
+                        .then(
+                            if (label.isEmpty())
+                                Modifier.focusRequester(bodyFocus).semantics {
+                                    contentDescription = "Message body"
+                                }
+                            else Modifier
+                        ),
                     enabled = !model.busy,
                     singleLine = label.isNotEmpty(),
                     keyboardOptions = keyboard,
@@ -942,7 +953,10 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
                             Box(
                                 Modifier.weight(1f)
                                     .then(
-                                        if (label.isEmpty()) Modifier.heightIn(min = 180.dp)
+                                        if (label.isEmpty())
+                                            Modifier.heightIn(
+                                                min = if (draft.quote == null) 180.dp else 96.dp
+                                            )
                                         else Modifier
                                     )
                             ) {
@@ -972,6 +986,35 @@ fun Composer(model: MailModel, draft: Draft, inset: Dp) {
             field("", body, KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) {
                 body = it
             }
+            draft.quote?.let { quote ->
+                ReplyQuote(quote, enabled = !model.busy) {
+                    model.draft = draft.copy(quote = null)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyQuote(quote: String, enabled: Boolean, remove: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    HorizontalDivider()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.weight(1f)) {
+            Text(if (expanded) "Hide quoted message" else "Show quoted message")
+        }
+        TextButton(onClick = remove, enabled = enabled) {
+            Text("Remove quote")
+        }
+    }
+    if (expanded) {
+        SelectionContainer {
+            Text(
+                quote,
+                Modifier.padding(bottom = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
