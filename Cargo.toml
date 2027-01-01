@@ -10,7 +10,7 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 imap = { version = "2.4", default-features = false }
 imap-proto = "0.10.2"
 jni = "0.21"
