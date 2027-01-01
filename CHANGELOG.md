@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.16.0](https://github.com/jolars/brev/compare/v0.15.5...v0.16.0) (2027-01-01)
+
+### Features
+
+- quote the selected message in replies ([`dcf3133`](https://github.com/jolars/brev/commit/dcf3133c1b15fd8e2fb5ffce31af46b2f8f92a0b))
+
 ## [0.15.5](https://github.com/jolars/brev/compare/v0.15.4...v0.15.5) (2027-01-01)
 
 ### Bug Fixes
