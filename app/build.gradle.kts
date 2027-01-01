@@ -84,7 +84,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("net.openid:appauth:0.11.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.10.01"))
